@@ -40,6 +40,8 @@ class Track:
     current_zones: set[str] = field(default_factory=set)
     event_id: str | None = None
     eligible: bool = True
+    first_box: tuple[float, float, float, float] | None = None
+    moved: bool = False
     face: Any = None              # FaceState (gesetzt vom Gesichts-Modul)
     last_face_ts: float = 0.0
 
@@ -98,6 +100,15 @@ class Tracker:
             t.max_score = max(t.max_score, d.score)
             t.hits += 1
             t.misses = 0
+            if not t.moved and t.first_box is not None:
+                # Bewegung = Mittelpunkt deutlich verschoben oder Größe deutlich verändert
+                fb = t.first_box
+                diag = max(1.0, float(np.hypot(fb[2] - fb[0], fb[3] - fb[1])))
+                dc = float(np.hypot((d.box[0] + d.box[2] - fb[0] - fb[2]) / 2, (d.box[1] + d.box[3] - fb[1] - fb[3]) / 2))
+                area0 = max(1.0, (fb[2] - fb[0]) * (fb[3] - fb[1]))
+                ratio = d.area / area0
+                if dc > 0.25 * diag or ratio > 1.5 or ratio < 0.66:
+                    t.moved = True
             t.last_ts = ts
             if t.hits >= self.min_hits:
                 t.confirmed = True
@@ -118,6 +129,7 @@ class Tracker:
             d = dets[di]
             t = Track(d.label, d.box, d.score, ts, ts, max_score=d.score)
             t.anchor_box, t.anchor_ts = d.box, ts
+            t.first_box = d.box
             if self.min_hits <= 1:
                 t.confirmed = True
             self.tracks.append(t)

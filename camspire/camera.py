@@ -208,7 +208,9 @@ class CameraWorker:
                     and not t.stationary and t.misses == 0):
                 self.faces.submit(t, frame, self.cam.id)
             # require_zone: Ereignis nur, wenn das Objekt mindestens einmal in einer Zone war
-            t.eligible = (not self.cam.require_zone) or bool(t.zones)
+            # require_movement: unbewegte „Personen“ (Türknauf, Jacke am Haken, Statue) lösen nichts aus
+            t.eligible = ((not self.cam.require_zone) or bool(t.zones)) and \
+                         ((not self.cfg.objects.require_movement) or t.moved)
         self.events.process(self.cam.id, tracks, ended, frame, ts)
         self.last_tracks = [(t.label, t.group, t.box, t.score, t.id, t.stationary, t.confirmed,
                              t.face.name if (t.face and t.face.person_id) else None) for t in tracks]
@@ -225,6 +227,17 @@ class CameraWorker:
             cx, by = float((d.box[0] + d.box[2]) / 2), float(d.box[3])
             if any(cv2.pointPolygonTest(m, (cx, by), False) >= 0 for m in self.masks_px):
                 return False
+        if self.cam.ignore and self.width:
+            W, H = self.width, self.height
+            nb = (d.box[0] / W, d.box[1] / H, d.box[2] / W, d.box[3] / H)
+            for ig in self.cam.ignore:
+                if ig.label != d.label:
+                    continue
+                b = ig.box
+                ix = max(0.0, min(nb[2], b[2]) - max(nb[0], b[0])) * max(0.0, min(nb[3], b[3]) - max(nb[1], b[1]))
+                a = max(1e-9, (nb[2] - nb[0]) * (nb[3] - nb[1]))
+                if ix / a >= 0.6:                      # Erkennung liegt größtenteils in der ignorierten Stelle
+                    return False
         return True
 
     def _stats(self) -> None:
@@ -255,6 +268,11 @@ class CameraWorker:
                 overlay = img.copy()
                 cv2.fillPoly(overlay, [m.astype(np.int32)], (40, 40, 40))
                 img = cv2.addWeighted(overlay, 0.5, img, 0.5, 0)
+            for ig in self.cam.ignore:
+                x1, y1, x2, y2 = ig.box
+                cv2.rectangle(img, (int(x1 * W), int(y1 * H)), (int(x2 * W), int(y2 * H)), (60, 140, 255), 1, cv2.LINE_4)
+                cv2.putText(img, f"ignoriert: {ig.label}", (int(x1 * W) + 3, int(y2 * H) - 4), cv2.FONT_HERSHEY_SIMPLEX, 0.4,
+                            (60, 140, 255), 1, cv2.LINE_AA)
             if self.motion and self.motion_active:
                 for x1, y1, x2, y2 in self.motion.boxes:
                     cv2.rectangle(img, (int(x1 * W), int(y1 * H)), (int(x2 * W), int(y2 * H)), (60, 60, 230), 1)

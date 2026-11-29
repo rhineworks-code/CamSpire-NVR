@@ -339,6 +339,26 @@ def register(app: FastAPI, ctx, paths, db) -> None:
             return FileResponse(paths.media / r["snapshot"], media_type="image/jpeg")
         raise HTTPException(404)
 
+    # ------------------------------------------------------------------ Fehlalarm: Stelle künftig ignorieren
+    @app.post("/api/events/{eid}/false-positive")
+    def false_positive(eid: str, request: Request):
+        from .config import IgnoreCfg, save_config
+        ev = db.one("SELECT camera, label, box FROM events WHERE id=?", (eid,))
+        if not ev:
+            raise HTTPException(404, "Ereignis nicht gefunden")
+        cam = ctx.cfg.cameras.get(ev["camera"])
+        w = ctx.workers.get(ev["camera"])
+        if cam is None or w is None or not w.width:
+            raise HTTPException(409, "Kamera läuft gerade nicht")
+        x1, y1, x2, y2 = json.loads(ev["box"]) if isinstance(ev["box"], str) else ev["box"]
+        W, H = w.width, w.height
+        mx, my = (x2 - x1) * 0.15, (y2 - y1) * 0.15          # etwas größer, damit Wackeln nicht reicht
+        box = [round(max(0, (x1 - mx) / W), 4), round(max(0, (y1 - my) / H), 4),
+               round(min(1, (x2 + mx) / W), 4), round(min(1, (y2 + my) / H), 4)]
+        cam.ignore.append(IgnoreCfg(label=ev["label"], box=box, created=time.time()))
+        save_config(paths.config, ctx.cfg)
+        return {"ok": True, "ignored": len(cam.ignore)}
+
     # ------------------------------------------------------------------ Kamera-ID ändern
     @app.post("/api/settings/cameras/{old}/rename")
     async def rename_camera(old: str, body: RenameIn, request: Request):
@@ -399,4 +419,3 @@ def register(app: FastAPI, ctx, paths, db) -> None:
         from .api import WEB
         return WEB
 
-    _ = time

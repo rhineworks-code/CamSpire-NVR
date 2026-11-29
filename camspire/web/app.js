@@ -381,6 +381,7 @@ async function openEvent(id) {
   const card = openModal(`
     <div class="m-head"><span class="count c-${ev.grp}">${ICON[ev.grp] || ''} ${esc(LABEL[ev.label] || ev.label)}</span>
       <h2>${ev.sub_label ? esc(ev.sub_label) : ''}</h2><span class="spacer"></span>
+      ${can('events_manage') && can('settings') ? `<button class="btn small" id="fp" title="Diese Stelle künftig für „${esc(LABEL[ev.label] || ev.label)}“ ignorieren">Fehlalarm</button>` : ''}
       ${can('events_manage') ? `<button class="btn icon danger" id="del" title="Löschen">${ICON.trash}</button>` : ''}<button class="btn icon" data-close>${ICON.close}</button></div>
     <div class="m-body"><div class="m-cols">
       <div>${media}</div>
@@ -404,6 +405,15 @@ async function openEvent(id) {
   const eh = $('#ev-hist', card); if (eh) eh.onclick = () => closeModal();
   const lf = $('#livefeed', card);
   if (lf) { const t = setInterval(() => { lf.src = `/api/cameras/${ev.camera}/latest.jpg?w=1280&t=${Date.now()}`; }, 500); card.onclose = () => clearInterval(t); }
+  if ($('#fp', card)) $('#fp', card).onclick = async () => {
+    const what = LABEL[ev.label] || ev.label;
+    if (!confirm(`Das ist kein(e) ${what}?\n\nCamSpire ignoriert „${what}“ ab sofort an genau dieser Stelle von „${cam?.name || ev.camera}“ und löscht dieses Ereignis.\n(Rückgängig: Einstellungen → Kamera → Ignorierte Stellen)`)) return;
+    try {
+      await api(`/api/events/${id}/false-positive`, { method: 'POST' });
+      await api(`/api/events/${id}`, { method: 'DELETE' });
+      toast(`<div>Verstanden – an dieser Stelle wird keine ${esc(what)} mehr erkannt</div>`); closeModal(); route();
+    } catch (e) { toast(`<span class="bad">${esc(e.message)}</span>`); }
+  };
   if ($('#del', card)) $('#del', card).onclick = async () => {
     if (!confirm('Ereignis und zugehörige Aufnahme löschen?')) return;
     await api(`/api/events/${id}`, { method: 'DELETE' }); closeModal(); route();
