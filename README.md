@@ -94,6 +94,22 @@ Personen/Fahrzeugen/Tieren, Filter nach Kamera, „nur unbekannte“ oder „nur
 Meldungen und Ruhezeit. Erkennt CamSpire ein Gesicht, steht der Name in der Nachricht („Max – Haustür“).
 Voraussetzung: **HTTPS**; auf dem iPhone muss CamSpire als App installiert sein (iOS 16.4+).
 
+## Android-App (APK)
+
+GitHub baut bei jeder Änderung unter `android/` eine signierte APK (Trusted Web Activity) und stellt sie unter
+**Releases → „CamSpire Android-App“** bereit:
+`https://github.com/rhineworks-code/CamSpire-NVR/releases/download/android/CamSpire.apk`
+(auf Android-Handys auch unter Mein Konto → App installieren verlinkt).
+
+* Die App öffnet `https://<CAMSPIRE_HOST>` im Vollbild – mit Push, Passkeys, Live-Bild wie in Chrome.
+  Benachrichtigungen erscheinen unter „CamSpire“.
+* Einmalig im Repo unter *Settings → Secrets and variables → Actions* anlegen:
+  `ANDROID_KEYSTORE_B64` (Signaturschlüssel, Base64) und `ANDROID_KEYSTORE_PASSWORD`.
+  Andere Domain? Unter *Variables* `CAMSPIRE_HOST` setzen.
+* CamSpire liefert dafür `/.well-known/assetlinks.json` aus (Fingerabdruck des Schlüssels; mit
+  `CAMSPIRE_ANDROID_SHA256` überschreibbar). Ohne diese Bestätigung zeigt die App eine Adressleiste.
+* Updates: neue APK einfach über die alte installieren.
+
 ## Verlauf (Wiedergabe mit Zeitachse)
 
 Unter **Verlauf** läuft rechts eine Zeitachse (oben = jetzt, nach unten älter):

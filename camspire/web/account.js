@@ -271,8 +271,10 @@ async function renderPush(box) {
 function renderInstall(box) {
   const draw = () => {
     if (isStandalone()) { box.innerHTML = '<div class="storage-status ok">✓ CamSpire läuft als installierte App.</div>'; return; }
+    const apk = /android/i.test(navigator.userAgent) ? `<p style="margin:0 0 10px"><a class="btn primary" href="https://github.com/rhineworks-code/CamSpire-NVR/releases/download/android/CamSpire.apk">Android-App herunterladen (APK)</a></p>
+      <p class="muted small" style="margin:0 0 12px">Datei öffnen → „Installation aus dieser Quelle zulassen“ → Installieren.</p>` : '';
     if (installPrompt) {
-      box.innerHTML = '<p class="muted" style="margin-top:0">Als App auf dem Startbildschirm/Desktop – eigenes Fenster, schneller Start, Benachrichtigungen.</p><button class="btn primary" id="i-go">App installieren</button>';
+      box.innerHTML = apk + '<p class="muted" style="margin-top:0">Als App auf dem Startbildschirm/Desktop – eigenes Fenster, schneller Start, Benachrichtigungen.</p><button class="btn" id="i-go">Web-App installieren</button>';
       H.$('#i-go', box).onclick = async () => { installPrompt.prompt(); const r = await installPrompt.userChoice; installPrompt = null; if (r.outcome === 'accepted') H.toast('CamSpire wird installiert'); draw(); };
       return;
     }
@@ -280,9 +282,9 @@ function renderInstall(box) {
       box.innerHTML = `<ol class="steps"><li>In Safari unten auf <b>Teilen</b> <span class="muted">(Quadrat mit Pfeil)</span> tippen</li><li><b>Zum Home-Bildschirm</b> wählen</li><li>CamSpire vom Home-Bildschirm öffnen – dann hier Benachrichtigungen aktivieren</li></ol>`;
       return;
     }
-    box.innerHTML = !window.isSecureContext
+    box.innerHTML = apk + (!window.isSecureContext
       ? '<div class="storage-status bad">Installation braucht HTTPS – öffne CamSpire über deine Domain.</div>'
-      : '<p class="muted" style="margin:0">Im Browser-Menü <b>„App installieren“</b> bzw. <b>„Zum Startbildschirm hinzufügen“</b> wählen. (Falls der Knopf hier nicht erscheint, ist die App evtl. schon installiert.)</p>';
+      : '<p class="muted" style="margin:0">Im Browser-Menü <b>„App installieren“</b> bzw. <b>„Zum Startbildschirm hinzufügen“</b> wählen. (Falls der Knopf hier nicht erscheint, ist die App evtl. schon installiert.)</p>');
   };
   draw();
   document.addEventListener('camspire-installable', draw, { once: true });
