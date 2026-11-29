@@ -227,7 +227,7 @@ async function renderPush(box) {
   const others = subs.filter((s) => s !== mine);
   const cams = H.state.cams;
   box.innerHTML = mine ? `
-      <div class="storage-status ok">✓ Benachrichtigungen auf diesem Gerät aktiv (${H.esc(mine.name)})</div>
+      <div class="storage-status ${mine.last_error ? 'bad' : 'ok'}">${mine.last_error ? `✕ Letzter Versand fehlgeschlagen: ${H.esc(mine.last_error)}` : `✓ Benachrichtigungen auf diesem Gerät aktiv (${H.esc(mine.name)})`}</div>
       <div id="pp"></div>
       <div class="row-actions" style="margin-top:10px"><button class="btn small" id="p-test">Test senden</button><button class="btn small danger" id="p-off">Auf diesem Gerät ausschalten</button></div>`
     : `<p class="muted" style="margin-top:0">Erhalte eine Nachricht mit Bild, sobald jemand erkannt wird – auch wenn die App geschlossen ist.</p>
@@ -237,7 +237,7 @@ async function renderPush(box) {
   const on = H.$('#p-on', box);
   if (on) on.onclick = async () => { on.disabled = true; try { await enablePush(); H.toast('Benachrichtigungen aktiviert'); } catch (e) { H.toast(`<span class="bad">${H.esc(e.message)}</span>`); } renderPush(box); };
   if (!mine) return;
-  H.$('#p-test', box).onclick = async () => { const r = await H.api('/api/push/test', { method: 'POST', json: { id: mine.id } }); H.toast(H.esc(r.message)); };
+  H.$('#p-test', box).onclick = async () => { const r = await H.api('/api/push/test', { method: 'POST', json: { id: mine.id } }); H.toast(`<span class="${r.ok ? '' : 'bad'}">${H.esc(r.message)}</span>`); renderPush(box); };
   H.$('#p-off', box).onclick = async () => { await H.api(`/api/push/subs/${mine.id}`, { method: 'DELETE' }); try { await sub.unsubscribe(); } catch {} renderPush(box); };
   const p = mine.prefs;
   const save = async () => { await H.api(`/api/push/subs/${mine.id}`, { method: 'PATCH', json: { prefs: p } }); };

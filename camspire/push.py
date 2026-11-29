@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import os
 import logging
 import queue
 import threading
@@ -30,6 +31,8 @@ CREATE TABLE IF NOT EXISTS push_subs (
 GROUP_DE = {"person": "Person", "vehicle": "Fahrzeug", "animal": "Tier"}
 LABEL_DE = {"person": "Person", "car": "Auto", "truck": "LKW", "bus": "Bus", "motorcycle": "Motorrad",
             "bicycle": "Fahrrad", "dog": "Hund", "cat": "Katze", "bird": "Vogel", "horse": "Pferd"}
+# VAPID verlangt eine Kontaktadresse als mailto:-Link (wird von Google/Apple/Mozilla nicht geprüft)
+CONTACT = os.environ.get("CAMSPIRE_PUSH_CONTACT", "mailto:camspire-nvr@users.noreply.github.com")
 DEFAULT_PREFS = {"enabled": True, "cameras": None, "groups": ["person"], "faces": "all", "cooldown": 60,
                  "quiet_from": "", "quiet_to": ""}
 
@@ -183,7 +186,7 @@ class Push:
         info = {"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}}
         try:
             webpush(info, json.dumps(payload), vapid_private_key=self.vapid,
-                    vapid_claims={"sub": "https://github.com/rhineworks-code/CamSpire-NVR"}, ttl=3600, timeout=15,
+                    vapid_claims={"sub": CONTACT}, ttl=3600, timeout=15,
                     headers={"Urgency": "high"})
             self.db.execute("UPDATE push_subs SET last_ok=?, last_error=NULL WHERE id=?", (time.time(), s["id"]))
             self.sent += 1
@@ -197,7 +200,7 @@ class Push:
                 self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (f"{code}: {str(e)[:150]}", s["id"]))
                 log.warning("Push fehlgeschlagen (%s): %s", code, e)
         except Exception as e:
-            self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (str(e)[:150], s["id"]))
+            self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (f"{type(e).__name__}: {str(e)[:150]}", s["id"]))
             log.warning("Push fehlgeschlagen: %s", e)
         return False
 
@@ -208,4 +211,13 @@ class Push:
             return {"ok": False, "message": "Auf diesem Gerät sind keine Benachrichtigungen aktiv"}
         payload = {"title": "CamSpire NVR", "body": "Test-Benachrichtigung – alles funktioniert ✓", "tag": "test", "url": "/"}
         ok = sum(1 for s in subs if self._send(s, payload))
-        return {"ok": ok > 0, "message": f"An {ok} von {len(subs)} Gerät(en) gesendet"}
+        msg = f"An {ok} von {len(subs)} Gerät(en) gesendet"
+        if ok < len(subs):
+            errs = [r["last_error"] for r in self.db.query(
+                f"SELECT last_error FROM push_subs WHERE id IN ({','.join('?' * len(subs))}) AND last_error IS NOT NULL",
+                [s["id"] for s in subs])]
+            if errs:
+                msg += f" – Fehler: {errs[0]}"
+            elif len(self.db.query("SELECT id FROM push_subs WHERE user_id=?", (uid,))) < len(subs):
+                msg += " – Abo war abgelaufen und wurde entfernt, bitte Benachrichtigungen neu aktivieren"
+        return {"ok": ok > 0, "message": msg}
