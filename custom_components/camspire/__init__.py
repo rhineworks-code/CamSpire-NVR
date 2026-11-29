@@ -27,6 +27,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import CamSpireApi, CamSpireError
 from .const import CARD_URL, CONF_TOKEN, CONF_URL, CONF_VERIFY_SSL, DOMAIN
+
+VERSION = "1.7.1"
 from .coordinator import CamSpireCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -43,11 +45,6 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data.setdefault(DOMAIN, {})
     await hass.http.async_register_static_paths(
         [StaticPathConfig("/camspire_static", str(Path(__file__).parent / "frontend"), cache_headers=False)])
-    try:
-        from homeassistant.components.frontend import add_extra_js_url
-        add_extra_js_url(hass, f"{CARD_URL}?v=1.7.0")
-    except Exception:  # noqa: BLE001
-        _LOGGER.warning("Lovelace-Karte konnte nicht automatisch registriert werden – als Ressource %s eintragen", CARD_URL)
     hass.http.register_view(CamSpireProxyView(hass))
     websocket_api.async_register_command(hass, ws_events)
     websocket_api.async_register_command(hass, ws_cameras)
@@ -68,7 +65,36 @@ async def async_setup_entry(hass: HomeAssistant, entry: CamSpireConfigEntry) -> 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     coordinator.start_listener()
     entry.async_on_unload(entry.add_update_listener(_reload))
+    await _register_card(hass)
     return True
+
+
+async def _register_card(hass: HomeAssistant) -> None:
+    """Lovelace-Karte als Dashboard-Ressource eintragen (erscheint dann in der Kartenauswahl)."""
+    url = f"{CARD_URL}?v={VERSION}"
+    try:
+        lovelace = hass.data.get("lovelace")
+        resources = getattr(lovelace, "resources", None) or (lovelace.get("resources") if isinstance(lovelace, dict) else None)
+        mode = getattr(lovelace, "resource_mode", None) or getattr(lovelace, "mode", None)
+        if resources is not None and mode != "yaml" and hasattr(resources, "async_create_item"):
+            if not getattr(resources, "loaded", True):
+                await resources.async_load()
+                resources.loaded = True
+            existing = [r for r in resources.async_items() if "camspire-card.js" in r.get("url", "")]
+            if not existing:
+                await resources.async_create_item({"res_type": "module", "url": url})
+                _LOGGER.info("Lovelace-Ressource %s angelegt", url)
+            elif existing[0]["url"] != url:
+                await resources.async_update_item(existing[0]["id"], {"res_type": "module", "url": url})
+            return
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Lovelace-Ressource konnte nicht angelegt werden", exc_info=True)
+    # YAML-Modus oder alte Version: Karte über das Frontend nachladen
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+        add_extra_js_url(hass, url)
+    except Exception:  # noqa: BLE001
+        _LOGGER.warning("Lovelace-Karte bitte als Ressource eintragen: %s (JavaScript-Modul)", url)
 
 
 async def _reload(hass: HomeAssistant, entry: ConfigEntry) -> None:

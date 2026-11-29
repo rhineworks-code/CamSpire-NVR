@@ -25,7 +25,7 @@ class CamSpireEntity(CoordinatorEntity[CamSpireCoordinator]):
             cam = coordinator.camera(cid) or {"name": cid}
             self._attr_device_info = DeviceInfo(
                 identifiers={(DOMAIN, f"{eid}_{cid}")}, name=f"CamSpire {cam['name']}", manufacturer="CamSpire",
-                model="Kamera", via_device=(DOMAIN, eid),
+                model="Kamera",
                 configuration_url=f"{coordinator.entry.data[CONF_URL]}/#/live?cam={cid}")
         else:
             self._attr_device_info = hub_device(coordinator)

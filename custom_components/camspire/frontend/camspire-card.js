@@ -181,7 +181,7 @@ class CamSpireCard extends HTMLElement {
   }
 }
 
-customElements.define('camspire-card', CamSpireCard);
+if (!customElements.get('camspire-card')) customElements.define('camspire-card', CamSpireCard);
 window.customCards = window.customCards || [];
-window.customCards.push({ type: 'camspire-card', name: 'CamSpire', description: 'Live-Bild mit Mini-Zeitachse und letzten Ereignissen', preview: false });
-console.info('%c CAMSPIRE-CARD %c 1.7.0 ', 'background:#5eead4;color:#06101a;font-weight:700', 'background:#111;color:#fff');
+if (!window.customCards.some((c) => c.type === 'camspire-card')) window.customCards.push({ type: 'camspire-card', name: 'CamSpire', description: 'Live-Bild mit Mini-Zeitachse und letzten Ereignissen', preview: false });
+console.info('%c CAMSPIRE-CARD %c 1.7.1 ', 'background:#5eead4;color:#06101a;font-weight:700', 'background:#111;color:#fff');
