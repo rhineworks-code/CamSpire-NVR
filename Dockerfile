@@ -24,12 +24,18 @@ RUN curl -fsSL -o buffalo_l.zip https://github.com/deepinsight/insightface/relea
 # Kennzeichen: Detektor (open-image-models) + Texterkennung Europa (fast-plate-ocr)
 RUN curl -fsSL -o plate_det.onnx https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-384-license-plates-end2end.onnx \
  && curl -fsSL -o plate_ocr.onnx https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/european_mobile_vit_v2_ocr.onnx
-# Freitextsuche: CLIP-Bild-Encoder + mehrsprachiger Text-Encoder (Deutsch) -> ONNX
+
+# ---------- Stage 1b: Freitextsuche – CLIP-Bild-Encoder + mehrsprachiger Text-Encoder -> ONNX -------
+# eigener Stage ohne ultralytics/torchvision (Versionskonflikte)
+FROM python:3.12-slim AS clip
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir "transformers>=4.44,<5" "sentence-transformers>=3,<6" onnx onnxruntime \
+ && pip uninstall -y torchvision || true
+WORKDIR /clip
 COPY tools/export_clip.py /tmp/export_clip.py
-RUN pip install --no-cache-dir "transformers>=4.44,<5" "sentence-transformers>=3,<6" onnxruntime \
- && python /tmp/export_clip.py /models \
- && mv /models/clip_tok/tokenizer.json /models/clip_tokenizer.json \
- && rm -rf /models/clip_tok /models/clip_text_fp32* /root/.cache && ls -la
+RUN python /tmp/export_clip.py /clip \
+ && mv /clip/clip_tok/tokenizer.json /clip/clip_tokenizer.json \
+ && rm -rf /clip/clip_tok /clip/clip_text_fp32* /root/.cache && ls -la
 
 # ---------- Stage 2: Laufzeit-Image ----------------------------------------
 FROM python:3.12-slim
@@ -57,6 +63,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --from=models /models /models
+COPY --from=clip /clip /models
 COPY camspire ./camspire
 
 EXPOSE 5080 1984 8554 8555/tcp 8555/udp
