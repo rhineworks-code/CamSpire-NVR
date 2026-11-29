@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="server"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_server"
+        android:shortcutLongLabel="@string/shortcut_server">
+        <intent
+            android:action="de.rhineworks.camspire.EDIT"
+            android:targetPackage="de.rhineworks.camspire"
+            android:targetClass="de.rhineworks.camspire.MainActivity" />
+    </shortcut>
+</shortcuts>
