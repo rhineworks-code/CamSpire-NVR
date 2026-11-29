@@ -62,10 +62,11 @@ PERMS: dict[str, str] = {
     "faces": "Gesichter verwalten (Personen anlegen, benennen)",
     "detect_toggle": "Erkennung ein-/ausschalten",
     "arm": "Scharf/unscharf schalten",
+    "ptz": "Kameras schwenken/zoomen (PTZ)",
     "system": "Systemseite ansehen",
     "settings": "Einstellungen ändern (Kameras, Speicher, MQTT …)",
 }
-DEFAULT_PERMS = ["live", "history", "events", "download", "arm"]
+DEFAULT_PERMS = ["live", "history", "events", "download", "arm", "ptz"]
 SESSION_DAYS = 30
 SHORT_SESSION_H = 12
 

@@ -93,9 +93,13 @@ class Database:
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA)
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(events)").fetchall()}
-        for col, ddl in (("lines", "TEXT DEFAULT '[]'"), ("alerts", "TEXT DEFAULT '[]'"), ("plate", "TEXT")):
+        for col, ddl in (("lines", "TEXT DEFAULT '[]'"), ("alerts", "TEXT DEFAULT '[]'"), ("plate", "TEXT"),
+                         ("protected", "INTEGER DEFAULT 0"), ("archived", "TEXT"), ("archive_tries", "INTEGER DEFAULT 0")):
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
+        scols = {r[1] for r in self.conn.execute("PRAGMA table_info(segments)").fetchall()}
+        if "keep" not in scols:
+            self.conn.execute("ALTER TABLE segments ADD COLUMN keep INTEGER DEFAULT 0")
         self.conn.execute("CREATE INDEX IF NOT EXISTS ix_events_plate ON events(plate)")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:

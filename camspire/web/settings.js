@@ -183,12 +183,16 @@ function newCamera(name = '') {
   return { name, main: '', sub: null, detect: { stream: 'sub', width: null, height: null, fps: 5, enabled: true },
     hwaccel: 'cuda', faces: true, record: true, record_mode: 'default', events_days: null, continuous_days: null,
     live_transcode: 'auto', objects: null, zones: {}, lines: {}, require_zone: false, plates: false, masks: [],
-    motion: { threshold: 25, min_area: 0.002 } };
+    doorbell: false, ptz: newPtz(), motion: { threshold: 25, min_area: 0.002 } };
+}
+function newPtz() {
+  return { enabled: false, host: '', port: 80, username: '', password: '', autotrack: false, track_objects: ['person'], home_preset: '', return_after: 20, speed: 0.5 };
 }
 
 export function openCameraEditor(id, preset = null) {
   const isNew = !id;
   const cam = isNew ? Object.assign(newCamera(), preset || {}) : clone(S.cfg.cameras[id]);
+  cam.ptz = { ...newPtz(), ...(cam.ptz || {}) };
   const st = { id: id || '', tpl: { brand: 'hikvision', ip: '', u: 'admin', p: '' }, useGlobalObjects: !cam.objects, testImg: null,
     res: { auto: !(cam.detect.width && cam.detect.height) } };
   const card = H.openModal(`
@@ -232,6 +236,25 @@ export function openCameraEditor(id, preset = null) {
         ${row('Nur Ereignisse in Zonen', toggle('require_zone', 'cam'), 'Objekte außerhalb aller Zonen (und ohne Linienüberquerung) lösen nichts aus')}
         ${row('Ignorierte Stellen', '<div id="c-ign" style="width:100%"></div>', 'per „Fehlalarm“ im Ereignis markiert – dort wird das Objekt nicht mehr erkannt')}
       </section>
+      <section><h3>Türklingel</h3>
+        ${row('Ist eine Türklingel', toggle('doorbell', 'cam'), 'Klingeln öffnet das Live-Bild in der App und schickt eine Push-Meldung (auch wenn unscharf)')}
+        <div id="c-ring"></div>
+      </section>
+      <section><h3>Schwenken & Zoomen (PTZ)</h3>
+        ${row('PTZ über ONVIF', toggle('ptz.enabled', 'cam'), 'für schwenkbare Kameras – Steuerung in der Großansicht')}
+        <div id="c-ptz">
+          ${row('ONVIF-Port', num('ptz.port', 1, 65535, 1, 'cam'), 'oft 80, 8000, 8080 oder 2020 (TP-Link/Tapo) – siehe Kamera-Handbuch')}
+          ${row('Adresse', text('ptz.host', 'leer = aus der Stream-Adresse', 'text', 'cam'))}
+          ${row('Benutzer', text('ptz.username', 'leer = aus der Stream-Adresse', 'text', 'cam'))}
+          ${row('Passwort', text('ptz.password', 'leer = aus der Stream-Adresse', 'password', 'cam'))}
+          ${row('', '<button class="btn small" id="c-ptz-test">Verbindung testen</button> <span id="c-ptz-res"></span>')}
+          ${row('Automatisch verfolgen', toggle('ptz.autotrack', 'cam'), 'die Kamera schwenkt einer erkannten Person nach')}
+          ${row('Verfolgen', '<div id="c-ptz-objs"></div>')}
+          ${row('Ausgangsposition', '<select id="c-ptz-home"><option value="">keine (bleibt stehen)</option></select>', 'Preset, zu dem die Kamera danach zurückfährt – erst „Verbindung testen“')}
+          ${row('Zurück nach', range('ptz.return_after', 5, 300, 5, 's', 'cam'))}
+          ${row('Tempo', range('ptz.speed', 0.1, 1, 0.1, 'pct', 'cam'))}
+        </div>
+      </section>
       <section><h3>Aufnahme</h3>
         ${row('Aufnahmemodus', seg('record_mode', [['default', `Global (${{ events: 'Ereignisse', continuous: 'Dauer', off: 'aus' }[S.cfg.record.mode]})`], ['events', 'Nur Ereignisse'], ['continuous', 'Daueraufnahme'], ['off', 'Aus']], 'cam'))}
         ${row('Ereignisse behalten', `${num('events_days', 1, 3650, 1, 'cam')} <span class="muted">Tage – leer = global (${S.cfg.record.retention.events_days})</span>`)}
@@ -253,7 +276,39 @@ export function openCameraEditor(id, preset = null) {
     const idEl = H.$('#c-id', card);
     if (!idEl.dataset.touched) { idEl.value = slug(cam.name); st.id = idEl.value; }
   };
+  const ptzVis = () => { H.$('#c-ptz', card).hidden = !cam.ptz.enabled; };
+  const ringInfo = () => {
+    const box = H.$('#c-ring', card), cid = st.id || id || slug(cam.name) || 'kamera';
+    box.innerHTML = cam.doorbell ? `<div class="hint-box">
+      <b>So löst die Klingel aus</b> – eine der Möglichkeiten genügt:
+      <ul><li><b>Home Assistant</b> (Klingel als Entität vorhanden, z. B. Reolink/Ring/Doorbird): Automation „wenn Klingel gedrückt“ → Aktion <code>mqtt.publish</code> mit Topic <code>${H.esc(S.cfg.mqtt.topic_prefix || 'camspire')}/${H.esc(cid)}/ring</code> – oder mit der CamSpire-Integration der Dienst <code>camspire.ring</code>.</li>
+      <li><b>HTTP</b> (Klingel/Node-RED/Shelly): <code>${H.esc(location.origin)}/api/cameras/${H.esc(cid)}/ring?token=csp_…</code> (GET oder POST, Token unter Mein Konto → API-Tokens)</li>
+      <li><b>MQTT</b> direkt: beliebige Nachricht auf <code>${H.esc(S.cfg.mqtt.topic_prefix || 'camspire')}/${H.esc(cid)}/ring</code></li></ul></div>` : '';
+  };
+  const ptzObjs = () => {
+    const box = H.$('#c-ptz-objs', card);
+    box.innerHTML = `<div class="chips">${['person', 'car', 'dog', 'cat'].map((l) => `<span class="chip ${cam.ptz.track_objects.includes(l) ? 'on' : ''}" data-l="${l}">${LABEL_DE[l]}</span>`).join('')}</div>`;
+    bindChips(box, cam.ptz.track_objects, () => {});
+  };
+  const fillHome = (presets) => {
+    const sel = H.$('#c-ptz-home', card);
+    const list = presets || (cam.ptz.home_preset ? [{ token: cam.ptz.home_preset, name: cam.ptz.home_preset }] : []);
+    sel.innerHTML = '<option value="">keine (bleibt stehen)</option>' + list.map((p) => `<option value="${H.esc(p.token)}">${H.esc(p.name)}</option>`).join('');
+    sel.value = cam.ptz.home_preset || '';
+  };
+  H.$('#c-ptz-home', card).onchange = (e) => { cam.ptz.home_preset = e.target.value; };
+  H.$('#c-ptz-test', card).onclick = async () => {
+    const out = H.$('#c-ptz-res', card); out.innerHTML = '<span class="muted">verbinde …</span>';
+    try {
+      const r = await H.api('/api/ptz/test', { method: 'POST', json: { ...cam, _id: id || '' } });
+      out.innerHTML = `<span class="${r.ok ? 'good' : 'bad'}">${r.ok ? '✓' : '✕'} ${H.esc(r.message)}</span>`;
+      if (r.ok) fillHome(r.presets);
+    } catch (e) { out.innerHTML = `<span class="bad">✕ ${H.esc(e.message)}</span>`; }
+  };
+  ptzVis(); ringInfo(); ptzObjs(); fillHome();
   bind(card, { cam, tpl: st.tpl, res: st.res, og }, (p) => {
+    if (p === 'ptz.enabled') ptzVis();
+    if (p === 'doorbell' || p === 'name') ringInfo();
     if (p === 'auto') { if (st.res.auto) { cam.detect.width = null; cam.detect.height = null; } else { cam.detect.width ||= 1280; cam.detect.height ||= 720; bind(H.$('#c-wh', card), { cam }, () => {}); } }
     if (p === 'use') { cam.objects = og.use ? null : clone(S.cfg.objects.track); renderObjs(); }
     sync();
@@ -357,7 +412,7 @@ function zoneEditor(root, cam, imgUrl) {
   const empty = H.$('.ze-empty', root);
   // Arbeitsliste: Zonen (Name, Punkte, Objekte, Verweildauer), Linien (2 Punkte, Richtung) und Masken
   const items = [
-    ...Object.entries(cam.zones || {}).map(([name, z]) => ({ kind: 'zone', name, points: z.points.map((p) => [...p]), objects: [...(z.objects || [])], loiter: z.loiter_seconds || 0 })),
+    ...Object.entries(cam.zones || {}).map(([name, z]) => ({ kind: 'zone', name, points: z.points.map((p) => [...p]), objects: [...(z.objects || [])], loiter: z.loiter_seconds || 0, packages: !!z.packages })),
     ...Object.entries(cam.lines || {}).map(([name, l]) => ({ kind: 'line', name, points: l.points.map((p) => [...p]), objects: [...(l.objects || [])], direction: l.direction || 'both' })),
     ...(cam.masks || []).map((m) => ({ kind: 'mask', points: m.map((p) => [...p]) })),
   ];
@@ -368,7 +423,7 @@ function zoneEditor(root, cam, imgUrl) {
       const pts = it.points.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
       if (it.kind === 'line') { if (pts.length === 2) cam.lines[slug(it.name) || `linie_${Object.keys(cam.lines).length + 1}`] = { points: pts, direction: it.direction, objects: it.objects }; return; }
       if (pts.length < 3) return;
-      if (it.kind === 'zone') cam.zones[slug(it.name) || `zone_${Object.keys(cam.zones).length + 1}`] = { points: pts, objects: it.objects, loiter_seconds: Number(it.loiter) || 0 };
+      if (it.kind === 'zone') cam.zones[slug(it.name) || `zone_${Object.keys(cam.zones).length + 1}`] = { points: pts, objects: it.objects, loiter_seconds: Number(it.loiter) || 0, packages: !!it.packages };
       else cam.masks.push(pts);
     });
   };
@@ -417,7 +472,8 @@ function zoneEditor(root, cam, imgUrl) {
           <span class="muted">${it.kind === 'line' ? `${it.points.length}/2` : it.points.length} Pkt.</span>
           <button class="btn icon small" data-clear title="Punkte löschen">↺</button><button class="btn icon small danger" data-del title="Entfernen">${H.ICON.trash}</button></div>
         ${it.kind === 'zone' && i === sel ? `${objChips(it)}
-          <label class="ze-opt"><span class="muted">Verweilen melden nach</span><input type="number" min="0" max="3600" step="5" value="${it.loiter || ''}" placeholder="aus" data-loiter><span class="muted">s</span></label>` : ''}
+          <label class="ze-opt"><span class="muted">Verweilen melden nach</span><input type="number" min="0" max="3600" step="5" value="${it.loiter || ''}" placeholder="aus" data-loiter><span class="muted">s</span></label>
+          <label class="ze-opt"><button type="button" class="switch small ${it.packages ? 'on' : ''}" data-pkg></button><span class="muted">Paket-Zone – abgelegte und weggenommene Pakete melden</span></label>` : ''}
         ${it.kind === 'line' && i === sel ? `<div class="muted ze-hint">Zwei Punkte setzen (A, dann B). Gemeldet wird, wenn ein Objekt die Linie überquert.</div>
           <label class="ze-opt"><select data-dir>${Object.entries(DIR_LABEL).map(([v, l]) => `<option value="${v}" ${it.direction === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           ${objChips(it)}` : ''}
@@ -429,6 +485,7 @@ function zoneEditor(root, cam, imgUrl) {
       H.$('[data-del]', el).onclick = () => { items.splice(i, 1); sel = Math.min(sel, items.length - 1); commit(); renderList(); draw(); };
       H.$('[data-clear]', el).onclick = () => { it.points = []; commit(); renderList(); draw(); };
       const lo = H.$('[data-loiter]', el); if (lo) lo.oninput = () => { it.loiter = Math.max(0, Number(lo.value) || 0); commit(); };
+      const pk = H.$('[data-pkg]', el); if (pk) pk.onclick = () => { it.packages = !it.packages; pk.classList.toggle('on', it.packages); commit(); if (it.packages && !S.cfg.search?.enabled) H.toast('Hinweis: Die Paket-Erkennung nutzt die KI-Bildsuche – unter Erkennung → Freitextsuche einschalten'); };
       const dr = H.$('[data-dir]', el); if (dr) dr.onchange = () => { it.direction = dr.value; commit(); draw(); };
       if (it.kind !== 'mask') bindChips(el, it.objects, commit);
     });
@@ -664,6 +721,12 @@ function tabRecord(el) {
       <div id="st-fields"></div>
       <p class="muted" style="margin-bottom:0">Datenbank, Snapshots und Gesichter bleiben lokal (schnell und ausfallsicher). Ist das NAS kurz weg, speichert CamSpire lokal weiter und verbindet sich automatisch neu.</p>
     </div>
+    <div class="card form"><h3>Geschützte Ereignisse</h3>
+      <p class="muted" style="margin-top:0">Im Ereignis auf „Schützen“ tippen: Clip und Bild werden nie automatisch gelöscht (auch nicht von der Speicher-Obergrenze). Optional legt CamSpire zusätzlich eine Kopie (MP4 + JPG) an.</p>
+      ${row('Kopie anlegen in', seg('archive.type', [['none', 'Keine Kopie'], ['nas', 'Netzwerkfestplatte'], ['path', 'Ordner'], ['webdav', 'Cloud (WebDAV)']]))}
+      <div id="ar-fields"></div>
+      ${row('Automatisch schützen', '<div id="ar-auto"></div>', 'solche Ereignisse werden sofort geschützt')}
+    </div>
     <div class="card form"><h3>Snapshots</h3>
       ${row('JPEG-Qualität', range('snapshots.quality', 40, 95, 5, 'v'))}
       ${row('Max. Breite', range('snapshots.max_width', 640, 3840, 64, 'px'))}
@@ -693,8 +756,29 @@ function tabRecord(el) {
       } catch (e) { out.innerHTML = `<span class="bad">✕ ${H.esc(e.message)}</span>`; }
     };
   };
-  bind(el, { cfg: S.cfg }, (p) => { onChange(); if (p === 'storage.type') fields(); });
-  fields();
+  const arFields = () => {
+    const t = S.cfg.archive.type, box = H.$('#ar-fields', el);
+    box.innerHTML = t === 'none' ? '' : (t === 'webdav' ? `
+      ${row('WebDAV-Adresse', text('archive.url', 'https://cloud.example.de/remote.php/dav/files/NAME/'), 'Nextcloud: Einstellungen → WebDAV · Synology: WebDAV Server (Port 5006)')}
+      ${row('Benutzer', text('archive.username', ''))}
+      ${row('Passwort', text('archive.password', 'App-Passwort empfohlen', 'password'))}
+      ${row('Ordner', text('archive.folder', 'camspire-archiv'))}`
+      : t === 'path' ? row('Ordner im Container', text('archive.path', '/archive'), 'als Volume in docker-compose.yml eingebunden')
+      : `${row('Ordner auf dem NAS', text('archive.folder', 'camspire-archiv'), 'nutzt die Netzwerkfestplatte von oben (Speicherort der Aufnahmen)')}`)
+      + row('', '<button class="btn small" id="ar-test">Ziel testen</button> <span id="ar-res"></span>');
+    bind(box, { cfg: S.cfg }, onChange);
+    H.$('#ar-test', box).onclick = async () => {
+      const out = H.$('#ar-res', box); out.innerHTML = '<span class="muted">teste …</span>';
+      try { const r = await H.api('/api/archive/test', { method: 'POST', json: S.cfg.archive }); out.innerHTML = `<span class="${r.ok ? 'good' : 'bad'}">${r.ok ? '✓' : '✕'} ${H.esc(r.message)}</span>`; }
+      catch (e) { out.innerHTML = `<span class="bad">✕ ${H.esc(e.message)}</span>`; }
+    };
+  };
+  const arAuto = H.$('#ar-auto', el);
+  S.cfg.archive.auto ||= [];
+  arAuto.innerHTML = `<div class="chips">${[['doorbell', 'Klingeln'], ['package', 'Pakete'], ['line', 'Linie überquert'], ['loiter', 'Verweilen']].map(([k, l]) => `<span class="chip ${S.cfg.archive.auto.includes(k) ? 'on' : ''}" data-l="${k}">${l}</span>`).join('')}</div>`;
+  bindChips(arAuto, S.cfg.archive.auto, onChange);
+  bind(el, { cfg: S.cfg }, (p) => { onChange(); if (p === 'storage.type') fields(); if (p === 'archive.type') arFields(); });
+  fields(); arFields();
 }
 
 // ---------------------------------------------------------------- Home Assistant / MQTT

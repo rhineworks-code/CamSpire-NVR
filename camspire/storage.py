@@ -28,6 +28,7 @@ def dir_size(p: Path) -> int:
 class Retention(threading.Thread):
     def __init__(self, cfg: Config, paths: Paths, db: Database, faces=None, storage=None, interval: int = 300) -> None:
         super().__init__(name="retention", daemon=True)
+        self.archive = None
         self.cfg, self.paths, self.db, self.faces, self.storage = cfg, paths, db, faces, storage
         self.interval = interval
         self.usage: dict = {}
@@ -72,6 +73,8 @@ class Retention(threading.Thread):
     def cleanup(self) -> None:
         g = self.cfg.record.retention
         now = time.time()
+        if self.archive:
+            self.archive.remark_all()      # geschützte Ereignisse: Segmente behalten
         cams = {r["camera"] for r in self.db.query("SELECT DISTINCT camera FROM segments")} | set(self.cfg.cameras)
         removed = 0
         for cid in cams:
@@ -81,12 +84,12 @@ class Retention(threading.Thread):
             ev_cut, co_cut = now - ev_days * 86400, now - co_days * 86400
             while True:
                 rows = self.db.query("SELECT id, root, path, bytes FROM segments WHERE camera=? AND "
-                                     "((event=0 AND end_ts<?) OR end_ts<?) LIMIT 2000", (cid, co_cut, ev_cut))
+                                     "keep=0 AND ((event=0 AND end_ts<?) OR end_ts<?) LIMIT 2000", (cid, co_cut, ev_cut))
                 if not rows:
                     break
                 self._delete_segments(rows)
                 removed += len(rows)
-            for ev in self.db.query("SELECT id, snapshot, thumb FROM events WHERE camera=? AND start_ts<?", (cid, ev_cut)):
+            for ev in self.db.query("SELECT id, snapshot, thumb FROM events WHERE camera=? AND start_ts<? AND COALESCE(protected,0)=0", (cid, ev_cut)):
                 self._delete_event(ev)
         # Alt: MP4-Clips aus Version 1.0/1.1
         for c in self.db.query("SELECT id, path FROM clips WHERE end_ts<?", (now - g.events_days * 86400,)):
@@ -114,7 +117,7 @@ class Retention(threading.Thread):
                     pass
             if used <= limit * 0.98 and not low_disk:
                 return
-            rows = self.db.query("SELECT id, root, path, bytes FROM segments ORDER BY start_ts LIMIT 300")
+            rows = self.db.query("SELECT id, root, path, bytes FROM segments WHERE keep=0 ORDER BY start_ts LIMIT 300")
             if not rows:
                 return
             self._delete_segments(rows)

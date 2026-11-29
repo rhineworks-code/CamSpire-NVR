@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "CamSpire NVR verbinden",
+        "description": "Adresse deines CamSpire-Servers und ein API-Token (CamSpire → Mein Konto → API-Tokens, am besten von einem Admin-Konto).",
+        "data": {
+          "url": "Adresse (z. B. http://192.168.1.20:5080 oder https://camspire.example.de)",
+          "token": "API-Token (csp_…)",
+          "verify_ssl": "SSL-Zertifikat prüfen"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neues API-Token",
+        "description": "Das gespeicherte Token wird nicht mehr akzeptiert.",
+        "data": {
+          "token": "API-Token (csp_…)"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "CamSpire ist unter dieser Adresse nicht erreichbar.",
+      "invalid_auth": "Token ungültig oder ohne Rechte."
+    },
+    "abort": {
+      "already_configured": "Dieser CamSpire-Server ist schon eingerichtet.",
+      "reauth_successful": "Token aktualisiert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Live-Stream",
+        "description": "Home Assistant holt den Live-Stream über CamSpires RTSP-Server (belastet die Kameras nicht zusätzlich). Port = in docker-compose freigegebener RTSP-Port (Standard 8554, bei Parallelbetrieb mit Frigate z. B. 8564).",
+        "data": {
+          "rtsp": "Live-Stream über RTSP",
+          "rtsp_host": "RTSP-Adresse (IP des Servers)",
+          "rtsp_port": "RTSP-Port"
+        }
+      }
+    }
+  },
+  "services": {
+    "ring": {
+      "name": "Klingeln",
+      "description": "Löst die Türklingel einer CamSpire-Kamera aus (Push mit Live-Bild).",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "camera.*-Entität oder CamSpire-ID"
+        },
+        "config_entry_id": {
+          "name": "CamSpire-Server",
+          "description": "nur bei mehreren Servern nötig"
+        }
+      }
+    },
+    "protect_event": {
+      "name": "Ereignis schützen",
+      "description": "Schützt ein Ereignis vor dem automatischen Löschen (optional mit Archiv-Kopie).",
+      "fields": {
+        "event_id": {
+          "name": "Ereignis-ID",
+          "description": "z. B. aus trigger.event.data.event_id"
+        },
+        "protected": {
+          "name": "Geschützt",
+          "description": "aus = Schutz aufheben"
+        },
+        "config_entry_id": {
+          "name": "CamSpire-Server",
+          "description": "nur bei mehreren Servern nötig"
+        }
+      }
+    },
+    "export_event": {
+      "name": "Ereignis exportieren",
+      "description": "Speichert den Clip eines Ereignisses als MP4 (Standard: /media/camspire).",
+      "fields": {
+        "event_id": {
+          "name": "Ereignis-ID",
+          "description": "ID des Ereignisses"
+        },
+        "folder": {
+          "name": "Ordner",
+          "description": "Zielordner (muss erlaubt sein)"
+        },
+        "filename": {
+          "name": "Dateiname",
+          "description": "optional"
+        },
+        "config_entry_id": {
+          "name": "CamSpire-Server",
+          "description": "nur bei mehreren Servern nötig"
+        }
+      }
+    },
+    "ptz_preset": {
+      "name": "PTZ-Preset anfahren",
+      "description": "Schwenkt eine PTZ-Kamera auf ein gespeichertes Preset.",
+      "fields": {
+        "camera": {
+          "name": "Kamera",
+          "description": "camera.*-Entität oder CamSpire-ID"
+        },
+        "preset": {
+          "name": "Preset",
+          "description": "Name oder Token"
+        },
+        "config_entry_id": {
+          "name": "CamSpire-Server",
+          "description": "nur bei mehreren Servern nötig"
+        }
+      }
+    },
+    "arm": {
+      "name": "Scharf/unscharf",
+      "description": "Schaltet CamSpire scharf oder unscharf.",
+      "fields": {
+        "armed": {
+          "name": "Scharf",
+          "description": "an = scharf"
+        },
+        "config_entry_id": {
+          "name": "CamSpire-Server",
+          "description": "nur bei mehreren Servern nötig"
+        }
+      }
+    }
+  }
+}

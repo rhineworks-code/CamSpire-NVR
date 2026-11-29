@@ -130,6 +130,21 @@ class ZoneCfg(BaseModel):
     points: list[Point]
     objects: list[str] = Field(default_factory=list)   # leer = alle
     loiter_seconds: int = 0       # > 0: Meldung, wenn ein Objekt so lange in der Zone bleibt (Herumlungern)
+    packages: bool = False        # Paket-Zone: abgelegte / weggenommene Pakete melden
+
+
+class PtzCfg(BaseModel):
+    """Schwenken/Neigen/Zoomen über ONVIF."""
+    enabled: bool = False
+    host: str = ""                # leer = Adresse aus der Stream-URL
+    port: int = 80                # ONVIF-Port (oft 80, 8000, 8080 oder 2020)
+    username: str = ""            # leer = Zugangsdaten aus der Stream-URL
+    password: str = ""
+    autotrack: bool = False       # erkannte Objekte automatisch verfolgen
+    track_objects: list[str] = Field(default_factory=lambda: ["person"])
+    home_preset: str = ""         # Preset, zu dem nach dem Verfolgen zurückgefahren wird
+    return_after: int = 20        # Sekunden ohne Ziel bis zur Rückkehr
+    speed: float = 0.5            # 0.1 … 1.0
 
 
 class LineCfg(BaseModel):
@@ -160,6 +175,17 @@ class KnownPlate(BaseModel):
 class PlatesCfg(BaseModel):
     min_score: float = 0.6        # Mindest-Sicherheit der Texterkennung
     known: list[KnownPlate] = Field(default_factory=list)
+
+
+class ArchiveCfg(BaseModel):
+    """Geschützte Ereignisse: werden nie automatisch gelöscht und optional zusätzlich kopiert."""
+    type: Literal["none", "path", "nas", "webdav"] = "none"
+    path: str = "/archive"        # type=path: Ordner im Container
+    folder: str = "camspire-archiv"   # Unterordner (NAS / WebDAV)
+    url: str = ""                 # WebDAV, z. B. https://cloud.example.de/remote.php/dav/files/alex/
+    username: str = ""
+    password: str = ""
+    auto: list[str] = Field(default_factory=list)   # automatisch schützen: doorbell, package, line, loiter
 
 
 class SearchCfg(BaseModel):
@@ -204,6 +230,8 @@ class CameraCfg(BaseModel):
     lines: dict[str, LineCfg] = Field(default_factory=dict)
     require_zone: bool = False      # True = Ereignisse nur innerhalb der Zonen (oder beim Überqueren einer Linie)
     plates: bool = False            # Kennzeichenerkennung bei Fahrzeugen
+    doorbell: bool = False          # Türklingel: Klingeln per HTTP/MQTT/Home Assistant
+    ptz: PtzCfg = Field(default_factory=PtzCfg)
     masks: list[list[Point]] = Field(default_factory=list)
     ignore: list[IgnoreCfg] = Field(default_factory=list)
     motion: MotionCfg = Field(default_factory=MotionCfg)
@@ -234,6 +262,7 @@ class Config(BaseModel):
     alarm: AlarmCfg = Field(default_factory=AlarmCfg)
     plates: PlatesCfg = Field(default_factory=PlatesCfg)
     search: SearchCfg = Field(default_factory=SearchCfg)
+    archive: ArchiveCfg = Field(default_factory=ArchiveCfg)
     cameras: dict[str, CameraCfg] = Field(default_factory=dict)
     go2rtc: dict[str, Any] = Field(default_factory=dict)
 
@@ -334,15 +363,23 @@ def save_config(path: Path, cfg: Config) -> None:
 def public_config(cfg: Config) -> dict[str, Any]:
     """Für die Oberfläche: Passwörter werden nicht zurückgegeben."""
     d = dump_config(cfg)
-    for sec in ("auth", "mqtt", "storage"):
+    for sec in ("auth", "mqtt", "storage", "archive"):
         if d[sec].get("password"):
             d[sec]["password"] = SECRET
+    for c in d.get("cameras", {}).values():
+        if (c.get("ptz") or {}).get("password"):
+            c["ptz"]["password"] = SECRET
     return d
 
 
 def merge_secrets(raw: dict[str, Any], old: Config) -> dict[str, Any]:
-    for sec in ("auth", "mqtt", "storage"):
+    for sec in ("auth", "mqtt", "storage", "archive"):
         part = raw.get(sec) or {}
         if part.get("password") == SECRET:
             part["password"] = getattr(old, sec).password
+    for cid, c in (raw.get("cameras") or {}).items():
+        ptz = (c or {}).get("ptz") or {}
+        if ptz.get("password") == SECRET:
+            oc = old.cameras.get(cid) or old.cameras.get(c.get("_old_id", ""))
+            ptz["password"] = oc.ptz.password if oc else ""
     return raw

@@ -39,6 +39,8 @@ DEFAULT_PREFS = {"enabled": True, "cameras": None, "groups": ["person"], "faces"
                  "zones": None,           # None = überall, sonst ["kamera:zone_oder_linie", …]
                  "alerts": True,          # Linie überquert / Verweilen melden
                  "plates": "all",         # Fahrzeuge: all | unknown | known
+                 "doorbell": True,        # Klingeln (auch wenn unscharf)
+                 "packages": True,        # Paket abgelegt / weggenommen
                  "muted_until": 0}
 
 
@@ -119,6 +121,44 @@ class Push:
     def alert(self, ev: dict, alert: dict) -> None:
         """Linie überquert / Verweilen: ersetzt die Meldung des Ereignisses (gleicher Tag)."""
         self.q.put((time.time() + 0.5, {**ev, "_alert": alert}))
+
+    def special(self, ev: dict) -> None:
+        """Klingel / Paket: sofort, unabhängig von scharf/unscharf und Pause."""
+        threading.Thread(target=self._special, args=(ev,), daemon=True).start()
+
+    def _special(self, ev: dict) -> None:
+        cams = self.ctx.cfg.cameras
+        cid = ev["camera"]
+        cam_name = cams[cid].name if cid in cams else cid
+        when = time.strftime("%H:%M:%S", time.localtime(ev["start_ts"]))
+        sig = self.auth.sign(f"img:{ev['id']}", ttl=7 * 86400)
+        base = {"image": f"/api/push/image/{ev['id']}?sig={sig}" if ev.get("snapshot") else None,
+                "event_id": ev["id"], "ts": ev["start_ts"]}
+        if ev["label"] == "doorbell":
+            pref = "doorbell"
+            base.update(title=f"🔔 Es klingelt – {cam_name}", body=f"{when} · tippen für Live-Bild",
+                        tag=f"ring-{cid}", url=f"/#/live?cam={cid}&ring=1", require_interaction=True,
+                        vibrate=[400, 150, 400, 150, 400, 150, 800])
+            actions = [{"action": "open", "title": "📹 Live ansehen"}, {"action": "mute", "title": "🔕 1 Std. stumm"}]
+        else:
+            pref = "packages"
+            taken = ev["label"] == "package_taken"
+            who = f" – {ev['sub_label']}" if ev.get("sub_label") else ""
+            base.update(title=f"📦 Paket {'weggenommen' if taken else 'abgelegt'} – {cam_name}", body=f"{when}{who}",
+                        tag=f"pkg-{cid}", url=f"/#/events?ev={ev['id']}&play=1")
+            actions = [{"action": "clip", "title": "▶ Clip ansehen"}, {"action": "mute", "title": "🔕 1 Std. stumm"}]
+        now = time.time()
+        for s in self.db.query("SELECT * FROM push_subs"):
+            p = {**DEFAULT_PREFS, **json.loads(s["prefs"] or "{}")}
+            if not p["enabled"] or not p.get(pref, True) or self._quiet(p) or now < float(p.get("muted_until") or 0):
+                continue
+            if p["cameras"] is not None and cid not in p["cameras"]:
+                continue
+            user = self.auth.get(s["user_id"])
+            if not user or not user.cam_ok(cid) or not (user.can("live") or user.can("events")):
+                continue
+            msig = self.auth.sign(f"mute:{s['id']}", ttl=7 * 86400)
+            self.pool.submit(self._send, s, {**base, "actions": actions, "mute": f"/api/push/mute/{s['id']}?sig={msig}"})
 
     def mute(self, sid: int, seconds: int = 3600) -> None:
         r = self.db.one("SELECT prefs FROM push_subs WHERE id=?", (sid,))

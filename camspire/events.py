@@ -191,6 +191,8 @@ class EventManager:
             self.mqtt.alert(ev.camera, a, p)
         if self.push:
             self.push.alert(p, a)
+        if getattr(self, "archive", None):
+            self.archive.auto(kind, ev.id)
 
     # ------------------------------------------------------------------ Snapshots
     def _snapshot(self, ev: ActiveEvent, frame: np.ndarray, force: bool = False) -> bool:
@@ -212,16 +214,20 @@ class EventManager:
     def _save_snapshot(self, ev: ActiveEvent) -> tuple[str | None, str | None]:
         if ev.best_frame is None:
             return None, None
-        day = time.strftime("%Y-%m-%d", time.localtime(ev.start_ts))
-        d = self.paths.snapshots / ev.camera / day
+        res = self._write_snapshot(ev.camera, ev.id, ev.start_ts, ev.best_frame, ev.best_box)
+        ev.best_frame = None   # RAM freigeben
+        return res
+
+    def _write_snapshot(self, camera: str, eid: str, ts: float, img: np.ndarray, box) -> tuple[str, str]:
+        day = time.strftime("%Y-%m-%d", time.localtime(ts))
+        d = self.paths.snapshots / camera / day
         d.mkdir(parents=True, exist_ok=True)
-        img = ev.best_frame
         H, W = img.shape[:2]
         mw = self.cfg.snapshots.max_width
         q = [cv2.IMWRITE_JPEG_QUALITY, self.cfg.snapshots.quality]
         full = img if W <= mw else cv2.resize(img, (mw, int(H * mw / W)), interpolation=cv2.INTER_AREA)
-        cv2.imwrite(str(d / f"{ev.id}.jpg"), full, q)
-        x1, y1, x2, y2 = [int(v) for v in ev.best_box]
+        cv2.imwrite(str(d / f"{eid}.jpg"), full, q)
+        x1, y1, x2, y2 = [int(v) for v in box]
         bw, bh = x2 - x1, y2 - y1
         side = int(max(bw, bh) * 1.3) + 10
         cx, cy = (x1 + x2) // 2, (y1 + y2) // 2
@@ -231,10 +237,40 @@ class EventManager:
             s = 320 / max(crop.shape[:2])
             crop = cv2.resize(crop, (max(1, int(crop.shape[1] * s)), max(1, int(crop.shape[0] * s))),
                               interpolation=cv2.INTER_AREA)
-            cv2.imwrite(str(d / f"{ev.id}_t.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 70])
-        rel = f"snapshots/{ev.camera}/{day}/{ev.id}"
-        ev.best_frame = None   # RAM freigeben
+            cv2.imwrite(str(d / f"{eid}_t.jpg"), crop, [cv2.IMWRITE_JPEG_QUALITY, 70])
+        rel = f"snapshots/{camera}/{day}/{eid}"
         return rel + ".jpg", rel + "_t.jpg"
+
+    # ------------------------------------------------------------------ Sonder-Ereignisse (Klingel, Paket)
+    def special(self, cam: str, label: str, grp: str, frame: np.ndarray | None, ts: float, box=None,
+                duration: float = 12.0, sub_label: str | None = None, alerts: list | None = None) -> dict:
+        eid = f"{int(ts)}-{uuid.uuid4().hex[:6]}"
+        snap = thumb = None
+        if frame is not None:
+            H, W = frame.shape[:2]
+            box = box or (W * 0.2, H * 0.1, W * 0.8, H * 0.9)
+            snap, thumb = self._write_snapshot(cam, eid, ts, frame, box)
+        p = {"id": eid, "camera": cam, "label": label, "grp": grp, "start_ts": ts, "end_ts": ts + duration,
+             "top_score": 1.0, "score": 1.0, "box": [round(float(v), 1) for v in (box or (0, 0, 0, 0))],
+             "zones": [], "sub_label": sub_label, "sub_score": None, "lines": [], "alerts": alerts or [],
+             "plate": None, "snapshot": snap, "thumb": thumb}
+        self.db.upsert_event(p)
+        rec = self.recorders.get(cam)
+        if rec:
+            rec.event_started(eid, ts)
+            threading.Timer(duration, rec.event_ended, args=(eid, ts + duration)).start()
+        log.info("[%s] %s (%s)", cam, label, eid)
+        self.hub.publish({"type": "event", "action": "new", "event": {**p, "end_ts": None}})
+        self.hub.publish({"type": "event", "action": "end", "event": p})
+        if self.mqtt:
+            self.mqtt.event("end", p)
+        if self.search and thumb:
+            self.search.submit(p)
+        if self.push:
+            self.push.special(p)
+        if getattr(self, "archive", None):
+            self.archive.auto(label if label in ("doorbell",) else grp, eid)
+        return p
 
     # ------------------------------------------------------------------ Zähler / HA
     def _publish_counts(self, cam: str, tracks: list[Track]) -> None:
