@@ -69,6 +69,7 @@ class ObjectsCfg(BaseModel):
                                                       "bicycle", "dog", "cat", "bird"])
     filters: dict[str, ObjectFilter] = Field(default_factory=dict)
     min_hits: int = 3             # so viele Treffer, bevor ein Ereignis entsteht
+    require_movement: bool = True # Ereignis erst, wenn sich das Objekt bewegt hat (Türknauf, Statue, Poster …)
     stationary_seconds: int = 30  # unbewegt länger als das -> Ereignis endet (geparktes Auto)
 
     def filter_for(self, label: str) -> ObjectFilter:
@@ -130,6 +131,13 @@ class ZoneCfg(BaseModel):
     objects: list[str] = Field(default_factory=list)   # leer = alle
 
 
+class IgnoreCfg(BaseModel):
+    """Als Fehlalarm markierte Stelle: dort wird dieses Objekt nicht mehr erkannt."""
+    label: str
+    box: list[float]              # normiert x1, y1, x2, y2
+    created: float = 0
+
+
 class MotionCfg(BaseModel):
     threshold: int = 25
     min_area: float = 0.002
@@ -160,6 +168,7 @@ class CameraCfg(BaseModel):
     zones: dict[str, ZoneCfg] = Field(default_factory=dict)
     require_zone: bool = False      # True = Ereignisse nur innerhalb der Zonen
     masks: list[list[Point]] = Field(default_factory=list)
+    ignore: list[IgnoreCfg] = Field(default_factory=list)
     motion: MotionCfg = Field(default_factory=MotionCfg)
 
     @property

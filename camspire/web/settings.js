@@ -227,6 +227,7 @@ export function openCameraEditor(id, preset = null) {
         <p class="muted" style="margin:0 0 10px">Zone/Maske links auswählen, dann ins Bild klicken, um Punkte zu setzen. Punkte lassen sich ziehen, Doppelklick entfernt einen Punkt. Masken blenden Bereiche aus (Bäume, Straße, Zeitstempel).</p>
         <div class="zone-editor" id="ze"></div>
         ${row('Nur Ereignisse in Zonen', toggle('require_zone', 'cam'), 'Objekte außerhalb aller Zonen lösen nichts aus')}
+        ${row('Ignorierte Stellen', '<div id="c-ign" style="width:100%"></div>', 'per „Fehlalarm“ im Ereignis markiert – dort wird das Objekt nicht mehr erkannt')}
       </section>
       <section><h3>Aufnahme</h3>
         ${row('Aufnahmemodus', seg('record_mode', [['default', `Global (${{ events: 'Ereignisse', continuous: 'Dauer', off: 'aus' }[S.cfg.record.mode]})`], ['events', 'Nur Ereignisse'], ['continuous', 'Daueraufnahme'], ['off', 'Aus']], 'cam'))}
@@ -294,6 +295,14 @@ export function openCameraEditor(id, preset = null) {
   }));
 
   const ze = zoneEditor(H.$('#ze', card), cam, isNew ? null : `/api/cameras/${id}/frame.jpg?w=1280&t=${Date.now()}`);
+  const renderIgn = () => {
+    const box = H.$('#c-ign', card); cam.ignore = cam.ignore || [];
+    box.innerHTML = cam.ignore.length ? `<div class="list">${cam.ignore.map((ig, i) => `<div class="li"><div><b>${H.esc(LABEL_DE[ig.label] || ig.label)}</b>
+      <small>Bereich ${Math.round(ig.box[0] * 100)}–${Math.round(ig.box[2] * 100)} % × ${Math.round(ig.box[1] * 100)}–${Math.round(ig.box[3] * 100)} %${ig.created ? ` · seit ${new Date(ig.created * 1000).toLocaleDateString('de-DE')}` : ''}</small></div>
+      <button class="btn icon small danger" data-ig="${i}">${H.ICON.trash}</button></div>`).join('')}</div>` : '<span class="muted">keine</span>';
+    H.$$('[data-ig]', box).forEach((b) => (b.onclick = () => { cam.ignore.splice(+b.dataset.ig, 1); renderIgn(); }));
+  };
+  renderIgn();
 
   const del = H.$('#c-del', card);
   if (del) del.onclick = async () => {
@@ -485,6 +494,7 @@ function tabDetect(el) {
       ${row('GPU-Nummer', num('detector.gpu_id', 0, 8), 'nur bei mehreren Grafikkarten')}
       ${row('Mindest-Sicherheit', range('detector.min_score', 0.2, 0.9, 0.01, 'pct'), 'globale Untergrenze für alle Objekte')}
       ${row('Bestätigung nach', range('objects.min_hits', 1, 8, 1, 'v'), 'so viele Treffer in Folge, bevor ein Ereignis entsteht')}
+      ${row('Nur bewegte Objekte', toggle('objects.require_movement'), 'Ereignis erst, wenn sich das Objekt bewegt hat – verhindert Fehlalarme durch Türknäufe, Jacken, Statuen, Poster')}
       ${row('Stillstand nach', range('objects.stationary_seconds', 10, 300, 5, 's'), 'z. B. geparktes Auto – danach endet das Ereignis')}
     </div>
     <div class="card form"><h3>Welche Objekte erkennen?</h3><div id="d-objs"></div></div>

@@ -173,6 +173,9 @@ Danach `docker compose build && docker compose up -d`.
 * **Zonen und Masken** sind normierte Koordinaten (0–1). Die KI-Ansicht im Live-Bild (Knopf „KI“) zeigt
   Zonen, Masken, Bewegungsbereiche und Erkennungsrahmen – ideal zum Feinjustieren.
 * `require_zone: true` → Ereignisse nur, wenn das Objekt in einer Zone war (z. B. Gehweg ignorieren).
+* **Fehlalarme** (Türknauf, Jacke, Statue als „Person“): Ereignisse entstehen standardmäßig nur noch, wenn sich das
+  Objekt **bewegt** hat. Bleibt trotzdem etwas hängen: im Ereignis auf **„Fehlalarm“** – CamSpire ignoriert dieses
+  Objekt ab sofort an genau dieser Stelle (rückgängig unter Kamera → Ignorierte Stellen).
 
 ## Gesichtserkennung – so lernt sie
 
