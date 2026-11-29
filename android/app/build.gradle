@@ -1,0 +1,50 @@
+// CamSpire als Android-App (Trusted Web Activity): öffnet die eigene CamSpire-Instanz im Vollbild,
+// mit Push-Benachrichtigungen, Passkeys und allem, was Chrome kann.
+plugins { id 'com.android.application' }
+
+def host = (System.getenv("CAMSPIRE_HOST") ?: "camspire-nvr.lws88.de").trim()
+def verCode = (System.getenv("VERSION_CODE") ?: "1").toInteger()
+def verName = System.getenv("VERSION_NAME") ?: "1.0"
+def assetStatements = '[{\\"relation\\": [\\"delegate_permission/common.handle_all_urls\\"], \\"target\\": {\\"namespace\\": \\"web\\", \\"site\\": \\"https://' + host + '\\"}}]'
+
+android {
+    namespace 'de.rhineworks.camspire'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'de.rhineworks.camspire'
+        minSdk 23
+        targetSdk 35
+        versionCode verCode
+        versionName verName
+        manifestPlaceholders = [hostName: host, defaultUrl: "https://" + host + "/"]
+        resValue "string", "app_name", "CamSpire"
+        resValue "string", "asset_statements", assetStatements
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("KEYSTORE_FILE") ?: "release.p12")
+            storePassword System.getenv("KEYSTORE_PASSWORD")
+            keyAlias "camspire"
+            keyPassword System.getenv("KEYSTORE_PASSWORD")
+            storeType "pkcs12"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

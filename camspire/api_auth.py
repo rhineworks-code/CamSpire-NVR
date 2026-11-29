@@ -15,6 +15,9 @@ from pydantic import BaseModel
 
 from .auth import PERMS
 
+# Fingerabdruck des Signaturschlüssels der offiziellen CamSpire-APK (öffentlich, kein Geheimnis)
+ANDROID_SHA256 = "74:9A:99:85:D9:3D:44:B5:28:06:1F:B9:B5:4E:77:A7:63:50:4D:64:76:B5:8B:AC:A8:36:95:9D:05:23:3F:33"
+
 
 class LoginIn(BaseModel):
     username: str
@@ -409,6 +412,16 @@ def register(app: FastAPI, ctx, paths, db) -> None:
         result = ctx.apply_config(new_cfg)
         ctx.codecs.pop(old, None)
         return {"ok": True, "id": new, **result}
+
+    # ------------------------------------------------------------------ Android-App (Trusted Web Activity)
+    @app.get("/.well-known/assetlinks.json")
+    def assetlinks():
+        """Bestätigt der Android-App, dass sie diese Seite im Vollbild (ohne Adressleiste) öffnen darf."""
+        import os
+        fps = [f.strip().upper() for f in os.environ.get("CAMSPIRE_ANDROID_SHA256", ANDROID_SHA256).split(",") if f.strip()]
+        return JSONResponse([{"relation": ["delegate_permission/common.handle_all_urls"],
+                              "target": {"namespace": "android_app", "package_name": "de.rhineworks.camspire",
+                                         "sha256_cert_fingerprints": fps}}])
 
     # ------------------------------------------------------------------ Kleine Helfer
     @app.get("/favicon.ico")

@@ -1,0 +1,65 @@
+name: Android-App bauen
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      CAMSPIRE_HOST: ${{ vars.CAMSPIRE_HOST || 'camspire-nvr.lws88.de' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Signaturschlüssel
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KS" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_B64 fehlt (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+          echo "$KS" | base64 -d > android/app/release.p12
+
+      - name: APK bauen
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: "1.${{ github.run_number }}"
+        run: |
+          gradle -p android assembleRelease --no-daemon --stacktrace
+          cp android/app/build/outputs/apk/release/app-release.apk CamSpire.apk
+          ls -la CamSpire.apk
+
+      - name: Als Download bereitstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android
+          name: "CamSpire Android-App"
+          body: |
+            Android-App für **https://${{ env.CAMSPIRE_HOST }}** (Version 1.${{ github.run_number }}).
+            Auf dem Handy herunterladen und installieren – Updates einfach drüberinstallieren.
+          files: CamSpire.apk
+          make_latest: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamSpire-apk
+          path: CamSpire.apk

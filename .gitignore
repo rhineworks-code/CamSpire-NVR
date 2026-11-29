@@ -4,3 +4,8 @@ config/trt-cache/
 __pycache__/
 *.pyc
 .env
+android/app/release.p12
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
