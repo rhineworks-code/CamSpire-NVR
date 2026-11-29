@@ -18,6 +18,7 @@ const TEMPLATES = {
   foscam: { name: 'Foscam', main: 'rtsp://{u}:{p}@{ip}:554/videoMain', sub: 'rtsp://{u}:{p}@{ip}:554/videoSub' },
   axis: { name: 'Axis', main: 'rtsp://{u}:{p}@{ip}/axis-media/media.amp?resolution=1920x1080', sub: 'rtsp://{u}:{p}@{ip}/axis-media/media.amp?resolution=640x360' },
   uniview: { name: 'Uniview', main: 'rtsp://{u}:{p}@{ip}:554/media/video1', sub: 'rtsp://{u}:{p}@{ip}:554/media/video2' },
+  camhi: { name: 'CamHi / SV3C / HiChip', main: 'rtsp://{u}:{p}@{ip}:554/11', sub: 'rtsp://{u}:{p}@{ip}:554/12' },
   onvif: { name: 'ONVIF (automatisch)', main: 'onvif://{u}:{p}@{ip}:80', sub: '' },
 };
 
