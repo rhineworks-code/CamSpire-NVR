@@ -94,20 +94,24 @@ Personen/Fahrzeugen/Tieren, Filter nach Kamera, „nur unbekannte“ oder „nur
 Meldungen und Ruhezeit. Erkennt CamSpire ein Gesicht, steht der Name in der Nachricht („Max – Haustür“).
 Voraussetzung: **HTTPS**; auf dem iPhone muss CamSpire als App installiert sein (iOS 16.4+).
 
-## Android-App (APK)
+## Android-App (Companion-App)
 
-GitHub baut bei jeder Änderung unter `android/` eine signierte APK (Trusted Web Activity) und stellt sie unter
-**Releases → „CamSpire Android-App“** bereit:
+Eine App für alle CamSpire-Server: GitHub baut bei jeder Änderung unter `android/` eine signierte APK und stellt sie
+unter **Releases → „CamSpire Android-App“** bereit:
 `https://github.com/rhineworks-code/CamSpire-NVR/releases/download/android/CamSpire.apk`
 (auf Android-Handys auch unter Mein Konto → App installieren verlinkt).
 
-* Die App öffnet `https://<CAMSPIRE_HOST>` im Vollbild – mit Push, Passkeys, Live-Bild wie in Chrome.
-  Benachrichtigungen erscheinen unter „CamSpire“.
-* Einmalig im Repo unter *Settings → Secrets and variables → Actions* anlegen:
-  `ANDROID_KEYSTORE_B64` (Signaturschlüssel, Base64) und `ANDROID_KEYSTORE_PASSWORD`.
-  Andere Domain? Unter *Variables* `CAMSPIRE_HOST` setzen.
-* CamSpire liefert dafür `/.well-known/assetlinks.json` aus (Fingerabdruck des Schlüssels; mit
-  `CAMSPIRE_ANDROID_SHA256` überschreibbar). Ohne diese Bestätigung zeigt die App eine Adressleiste.
+* Beim ersten Start die **Adresse des eigenen CamSpire-Servers** eintragen (z. B. `camspire.meine-domain.de`).
+  Die App prüft, ob dort CamSpire läuft, merkt sich die Adresse und öffnet CamSpire danach direkt im Vollbild –
+  mit Anmeldung, Fingerabdruck/Passkeys, Push und Live-Bild. Benachrichtigungen erscheinen unter „CamSpire“.
+* **Mehrere Server**: lange auf das App-Symbol drücken → „Server wechseln“. Gespeicherte Server antippen zum
+  Verbinden, lange drücken zum Entfernen.
+* Voraussetzung: CamSpire ist per **HTTPS mit gültigem Zertifikat** erreichbar (z. B. Nginx Proxy Manager +
+  Let's Encrypt). Jeder CamSpire-Server liefert `/.well-known/assetlinks.json` mit dem Fingerabdruck der App aus
+  (mit `CAMSPIRE_ANDROID_SHA256` überschreibbar) – ohne diese Bestätigung zeigt die App eine Adressleiste.
+* Für die signierte APK einmalig im Repo unter *Settings → Secrets and variables → Actions* anlegen:
+  `ANDROID_KEYSTORE_B64` (Signaturschlüssel, Base64) und `ANDROID_KEYSTORE_PASSWORD`. Ohne diese Secrets baut
+  GitHub nur eine Test-APK (Artefakt des Laufs).
 * Updates: neue APK einfach über die alte installieren.
 
 ## Verlauf (Wiedergabe mit Zeitachse)

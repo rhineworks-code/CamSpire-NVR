@@ -12,8 +12,6 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    env:
-      CAMSPIRE_HOST: ${{ vars.CAMSPIRE_HOST || 'camspire-nvr.lws88.de' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -28,14 +26,17 @@ jobs:
           gradle-version: "8.10.2"
 
       - name: Signaturschlüssel
+        id: ks
         env:
           KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
         run: |
           if [ -z "$KS" ]; then
-            echo "::error::Secret ANDROID_KEYSTORE_B64 fehlt (Settings → Secrets and variables → Actions)"
-            exit 1
+            echo "::warning::Secret ANDROID_KEYSTORE_B64 fehlt – es wird nur eine Test-APK (debug) gebaut."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "$KS" | base64 -d > android/app/release.p12
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
-          echo "$KS" | base64 -d > android/app/release.p12
 
       - name: APK bauen
         env:
@@ -43,18 +44,25 @@ jobs:
           VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: "1.${{ github.run_number }}"
         run: |
-          gradle -p android assembleRelease --no-daemon --stacktrace
-          cp android/app/build/outputs/apk/release/app-release.apk CamSpire.apk
+          if [ "${{ steps.ks.outputs.signed }}" = "true" ]; then
+            gradle -p android assembleRelease --no-daemon --stacktrace
+            cp android/app/build/outputs/apk/release/app-release.apk CamSpire.apk
+          else
+            gradle -p android assembleDebug --no-daemon --stacktrace
+            cp android/app/build/outputs/apk/debug/app-debug.apk CamSpire.apk
+          fi
           ls -la CamSpire.apk
 
       - name: Als Download bereitstellen
+        if: steps.ks.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android
           name: "CamSpire Android-App"
           body: |
-            Android-App für **https://${{ env.CAMSPIRE_HOST }}** (Version 1.${{ github.run_number }}).
-            Auf dem Handy herunterladen und installieren – Updates einfach drüberinstallieren.
+            CamSpire Companion-App (Version 1.${{ github.run_number }}).
+            Auf dem Handy installieren, beim ersten Start die Adresse deines CamSpire-Servers eintragen.
+            Updates einfach drüberinstallieren.
           files: CamSpire.apk
           make_latest: false
 

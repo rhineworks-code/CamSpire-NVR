@@ -186,7 +186,7 @@ def create_app(ctx) -> FastAPI:
     # ------------------------------------------------------------------ Basis
     @app.get("/api/health")
     def health():
-        return {"ok": True, "version": __version__}
+        return {"ok": True, "app": "camspire", "version": __version__}
 
     def _cam_info(cid: str) -> dict:
         cam = ctx.cfg.cameras[cid]
