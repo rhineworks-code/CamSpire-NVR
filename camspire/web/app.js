@@ -23,10 +23,18 @@ const ICON = {
   shieldOff: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M4 4l16 16"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   plate: '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 12h3M11 12h3M16 12h2"/></svg>',
+  package: '<svg viewBox="0 0 24 24"><path d="M3 8l9-5 9 5v8l-9 5-9-5z"/><path d="M3 8l9 5 9-5M12 13v8M7.5 5.5l9 5"/></svg>',
+  doorbell: '<svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/></svg>',
+  lock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>',
+  unlock: '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 017.5-2"/></svg>',
+  arrow: '<svg viewBox="0 0 24 24"><path d="M12 5l-7 8h4v6h6v-6h4z"/></svg>',
+  home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>',
+  target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
 };
-const GROUP = { person: 'Person', vehicle: 'Fahrzeug', animal: 'Tier' };
+const GROUP = { person: 'Person', vehicle: 'Fahrzeug', animal: 'Tier', package: 'Paket', doorbell: 'Klingel' };
 const LABEL = { person: 'Person', car: 'Auto', truck: 'LKW', bus: 'Bus', motorcycle: 'Motorrad', bicycle: 'Fahrrad',
-  dog: 'Hund', cat: 'Katze', bird: 'Vogel', horse: 'Pferd', sheep: 'Schaf', cow: 'Kuh', bear: 'Bär', boat: 'Boot' };
+  dog: 'Hund', cat: 'Katze', bird: 'Vogel', horse: 'Pferd', sheep: 'Schaf', cow: 'Kuh', bear: 'Bär', boat: 'Boot',
+  doorbell: 'Klingel', package: 'Paket abgelegt', package_taken: 'Paket weggenommen' };
 
 // ---------------------------------------------------------------- API
 async function api(path, opts = {}) {
@@ -86,9 +94,10 @@ function connectWS(now = false) {
     const m = JSON.parse(e.data);
     if (m.type === 'counts') state.counts[m.camera] = m.counts;
     if (m.type === 'alarm') { state.alarm = { armed: m.armed, mode: m.mode }; renderArm(); }
+    if (m.type === 'ring' && can('live')) { const c = state.cams.find((x) => x.id === m.camera); if (c) openCamera(c, { ring: true }); }
     if (m.type === 'codecs') { const c = state.cams.find((x) => x.id === m.camera); if (c) c.codecs = m.codecs; }
     if (m.type === 'stats') { state.stats = m.stats; const n = m.stats.active_events; const b = $('#nav-active'); b.hidden = !n; b.textContent = n; }
-    if (m.type === 'event' && m.action === 'new') {
+    if (m.type === 'event' && m.action === 'new' && m.event.grp !== 'doorbell') {
       const ev = m.event; const cam = state.cams.find((c) => c.id === ev.camera);
       toast(`<span class="c-${ev.grp}">${ICON[ev.grp] || ''}</span><div><b>${esc(LABEL[ev.label] || ev.label)}</b><div style="color:var(--muted);font-size:12px">${esc(cam?.name || ev.camera)} · ${fmtTime(ev.start_ts)}</div></div>`,
         () => (location.hash = '#/events'));
@@ -264,13 +273,32 @@ pages.live = async () => {
   return () => { listeners.delete(fn); tiles.forEach((t) => t.destroy()); };
 };
 
-async function openCamera(cam) {
+let chimeCtx = null;
+function chime() {
+  try {
+    chimeCtx ||= new (window.AudioContext || window.webkitAudioContext)();
+    const t0 = chimeCtx.currentTime;
+    [[659, 0], [523, 0.45]].forEach(([f, d]) => {
+      const o = chimeCtx.createOscillator(), g = chimeCtx.createGain();
+      o.type = 'sine'; o.frequency.value = f; o.connect(g); g.connect(chimeCtx.destination);
+      g.gain.setValueAtTime(0.0001, t0 + d); g.gain.exponentialRampToValueAtTime(0.3, t0 + d + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 1.1);
+      o.start(t0 + d); o.stop(t0 + d + 1.2);
+    });
+  } catch {}
+  try { navigator.vibrate?.([300, 120, 300]); } catch {}
+}
+
+async function openCamera(cam, { ring = false } = {}) {
   const card = openModal(`
+    ${ring ? `<div class="ring-banner">${ICON.doorbell}<b>Es klingelt</b><span>${esc(cam.name)} · ${fmtTime(Date.now() / 1000)}</span></div>` : ''}
     <div class="m-head"><h2>${esc(cam.name)}</h2><span class="spacer"></span>
       ${can('settings') ? '<button class="btn small" id="cam-edit">Einstellungen</button>' : ''}
       ${can('detect_toggle') ? `<span style="color:var(--muted)">Erkennung</span><button class="switch ${cam.stats?.enabled !== false ? 'on' : ''}" id="det"></button>` : ''}
       <button class="btn icon" data-close>${ICON.close}</button></div>
-    <div class="m-body"><div id="tile"></div><h3 style="margin:0;font-size:15px">Letzte Ereignisse</h3><div class="grid-events" id="cam-ev"></div></div>`, true);
+    <div class="m-body"><div class="cam-big"><div id="tile"></div>${cam.ptz && can('ptz') ? '<div class="ptz" id="ptz"></div>' : ''}</div>
+      <h3 style="margin:0;font-size:15px">Letzte Ereignisse</h3><div class="grid-events" id="cam-ev"></div></div>`, true);
+  card.classList.toggle('ringing', ring);
+  if (ring) chime();
   const tile = camTile(cam, { big: true }); $('#tile', card).append(tile);
   if ($('#cam-edit', card)) $('#cam-edit', card).onclick = () => { state.editCam = cam.id; closeModal(); location.hash = '#/settings'; };
   if ($('#det', card)) $('#det', card).onclick = async (e) => {
@@ -278,11 +306,72 @@ async function openCamera(cam) {
     await api(`/api/cameras/${cam.id}/detect`, { method: 'POST', json: { enabled: on } });
     e.currentTarget.classList.toggle('on', on);
   };
+  const stopPtz = $('#ptz', card) ? ptzPanel($('#ptz', card), cam) : null;
   const evs = can('events') ? await api(`/api/events?camera=${cam.id}&limit=12`) : [];
   renderEventCards($('#cam-ev', card), evs, false);
   const fn = (m) => { if (m.type === 'counts' && m.camera === cam.id) tile.updateCounts(m.counts); };
   listeners.add(fn);
-  card.onclose = () => { listeners.delete(fn); tile.destroy(); };
+  card.onclose = () => { listeners.delete(fn); tile.destroy(); stopPtz?.(); };
+}
+
+// ---------- PTZ-Steuerung (gedrückt halten = bewegen, loslassen = stopp)
+function ptzPanel(el, cam) {
+  const base = `/api/cameras/${cam.id}/ptz`;
+  el.innerHTML = `
+    <div class="ptz-pad">
+      <button data-v="0,1,0" class="up" title="Hoch">${ICON.arrow}</button>
+      <button data-v="-1,0,0" class="left" title="Links">${ICON.arrow}</button>
+      <button class="home" id="ptz-home" title="Ausgangsposition">${ICON.home}</button>
+      <button data-v="1,0,0" class="right" title="Rechts">${ICON.arrow}</button>
+      <button data-v="0,-1,0" class="down" title="Runter">${ICON.arrow}</button>
+    </div>
+    <div class="ptz-zoom"><button data-v="0,0,1" title="Zoom +">+</button><button data-v="0,0,-1" title="Zoom −">−</button></div>
+    <div class="ptz-side">
+      <select id="ptz-pre"><option value="">Preset …</option></select>
+      <div class="ptz-row"><button class="btn small" id="ptz-save" title="Aktuelle Position als Preset speichern">${ICON.plus} Preset</button>
+        <button class="btn small ${cam.autotrack ? 'on' : ''}" id="ptz-track" title="Erkannte Personen automatisch verfolgen">${ICON.target} Verfolgen</button></div>
+      <div class="ptz-speed"><span>Tempo</span><input type="range" min="0.1" max="1" step="0.1" value="0.5" id="ptz-sp"></div>
+      <div class="ptz-msg" id="ptz-msg"></div>
+    </div>`;
+  const msg = (t, bad = false) => { const m = $('#ptz-msg', el); m.textContent = t || ''; m.classList.toggle('bad', bad); };
+  let presets = [], home = '';
+  const fill = () => {
+    $('#ptz-pre', el).innerHTML = '<option value="">Preset …</option>' + presets.map((p) => `<option value="${esc(p.token)}">${esc(p.name)}${p.token === home ? ' (Start)' : ''}</option>`).join('');
+  };
+  api(base).then((st) => {
+    presets = st.presets || []; home = st.home_preset || ''; fill();
+    $('#ptz-track', el).classList.toggle('on', !!st.autotrack);
+    if (st.error) msg(st.error, true);
+    $('#ptz-home', el).hidden = !home;
+  }).catch((e) => msg(e.message, true));
+  let moving = null, repeat = null;
+  const speed = () => Number($('#ptz-sp', el).value);
+  const send = (v) => api(`${base}/move`, { method: 'POST', json: { pan: v[0] * speed(), tilt: v[1] * speed(), zoom: v[2] * speed() } }).then(() => msg('')).catch((e) => msg(e.message, true));
+  const stop = () => {
+    if (!moving) return; moving = null; clearInterval(repeat);
+    api(`${base}/stop`, { method: 'POST' }).catch((e) => msg(e.message, true));
+    $$('[data-v]', el).forEach((b) => b.classList.remove('on'));
+  };
+  $$('[data-v]', el).forEach((b) => {
+    b.onpointerdown = (e) => {
+      e.preventDefault(); b.setPointerCapture(e.pointerId);
+      moving = b.dataset.v.split(',').map(Number); b.classList.add('on'); send(moving);
+      clearInterval(repeat); repeat = setInterval(() => moving && send(moving), 1500);   // hält die Bewegung am Leben
+    };
+    b.onpointerup = b.onpointercancel = b.onlostpointercapture = stop;
+    b.oncontextmenu = (e) => e.preventDefault();
+  });
+  $('#ptz-pre', el).onchange = (e) => { const t = e.target.value; if (t) api(`${base}/goto`, { method: 'POST', json: { token: t } }).then(() => msg('')).catch((x) => msg(x.message, true)); };
+  $('#ptz-home', el).onclick = () => home && api(`${base}/goto`, { method: 'POST', json: { token: home } }).catch((x) => msg(x.message, true));
+  $('#ptz-save', el).onclick = async () => {
+    const n = prompt('Name für diese Position (z. B. Einfahrt, Haustür)'); if (!n) return;
+    try { const r = await api(`${base}/presets`, { method: 'POST', json: { name: n } }); presets = r.presets; fill(); toast(`Preset „${esc(n)}“ gespeichert`); } catch (x) { msg(x.message, true); }
+  };
+  $('#ptz-track', el).onclick = async (e) => {
+    const on = !e.currentTarget.classList.contains('on');
+    try { await api(`${base}/autotrack`, { method: 'POST', json: { enabled: on } }); e.currentTarget.classList.toggle('on', on); cam.autotrack = on; toast(on ? 'Automatisches Verfolgen an' : 'Automatisches Verfolgen aus'); } catch (x) { msg(x.message, true); }
+  };
+  return () => { stop(); clearInterval(repeat); };
 }
 
 // ---------- Ereignisse
@@ -294,6 +383,7 @@ function eventCard(ev) {
     <div class="thumb"><img loading="lazy" src="${thumb}" alt="">
       <span class="tag count c-${ev.grp}">${ICON[ev.grp] || ''} ${esc(LABEL[ev.label] || ev.label)}</span>
       ${ev.active ? '<span class="live">LIVE</span>' : ''}
+      ${ev.protected ? `<span class="prot" title="Geschützt – wird nicht automatisch gelöscht">${ICON.lock}</span>` : ''}
       ${ev.face_thumb_url ? `<img class="face" src="${ev.face_thumb_url}" alt="">` : ''}</div>
     <div class="body">
       <div class="title">${ev.sub_label ? `<span class="who">${esc(ev.sub_label)}</span>` : esc(LABEL[ev.label] || ev.label)}
@@ -328,7 +418,8 @@ pages.events = async () => {
       <button class="btn small" type="button" id="f-qx" hidden>${ICON.close}</button></form>
     <div class="filters">
       <select id="f-cam"><option value="">Alle Kameras</option>${state.cams.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
-      <div class="chips" id="f-grp">${['', 'person', 'vehicle', 'animal'].map((g) => `<span class="chip ${f.grp === g ? 'on' : ''}" data-g="${g}">${g ? ICON[g] + GROUP[g] : 'Alle'}</span>`).join('')}</div>
+      <div class="chips" id="f-grp">${['', 'person', 'vehicle', 'animal', 'package', 'doorbell'].filter((g) => !['package', 'doorbell'].includes(g) || state.cams.some((c) => (g === 'doorbell' ? c.doorbell : c.packages?.length))).map((g) => `<span class="chip ${f.grp === g ? 'on' : ''}" data-g="${g}">${g ? ICON[g] + GROUP[g] : 'Alle'}</span>`).join('')}
+        <span class="chip ${f.protected ? 'on' : ''}" id="f-prot">${ICON.lock}Geschützt</span></div>
       <select id="f-person"><option value="">Alle Gesichter</option><option value="__known__">Nur bekannte</option><option value="__unknown__">Nur unbekannte</option>
         ${state.persons.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')}</select>
     </div>
@@ -336,7 +427,8 @@ pages.events = async () => {
     <div style="text-align:center;margin-top:20px"><button class="btn" id="more" hidden>Ältere laden</button></div>`;
   $('#f-cam').value = f.camera; $('#f-person').value = f.person; $('#f-q').value = f.q;
   const grid = $('#evs'); let oldest = null;
-  const q = () => new URLSearchParams(Object.entries({ camera: f.camera, grp: f.grp, person: f.person, limit: 60 }).filter(([, v]) => v)).toString();
+  const q = () => new URLSearchParams(Object.entries({ camera: f.camera, grp: f.grp, person: f.person, protected: f.protected ? 1 : '', limit: 60 }).filter(([, v]) => v)).toString();
+  $('#f-prot').onclick = () => { f.protected = !f.protected; $('#f-prot').classList.toggle('on', f.protected); load(); };
   const load = async (more = false) => {
     $('#f-qx').hidden = !f.q;
     if (f.q) {
@@ -366,7 +458,7 @@ pages.events = async () => {
   $$('#f-grp .chip').forEach((c) => (c.onclick = () => { f.grp = c.dataset.g; $$('#f-grp .chip').forEach((x) => x.classList.toggle('on', x === c)); load(); }));
   $('#more').onclick = () => load(true);
   await load();
-  const matches = (ev) => !f.q && (!f.camera || ev.camera === f.camera) && (!f.grp || ev.grp === f.grp) && (!f.person || f.person.startsWith('__') || ev.sub_label === f.person);
+  const matches = (ev) => !f.q && !f.protected && (!f.camera || ev.camera === f.camera) && (!f.grp || ev.grp === f.grp) && (!f.person || f.person.startsWith('__') || ev.sub_label === f.person);
   const fn = (m) => {
     if (m.type !== 'event') return;
     const ev = m.event;
@@ -409,8 +501,9 @@ async function openEvent(id) {
   const card = openModal(`
     <div class="m-head"><span class="count c-${ev.grp}">${ICON[ev.grp] || ''} ${esc(LABEL[ev.label] || ev.label)}</span>
       <h2>${ev.sub_label ? esc(ev.sub_label) : ''}</h2><span class="spacer"></span>
-      ${can('events_manage') && can('settings') ? `<button class="btn small" id="fp" title="Diese Stelle künftig für „${esc(LABEL[ev.label] || ev.label)}“ ignorieren">Fehlalarm</button>` : ''}
-      ${can('events_manage') ? `<button class="btn icon danger" id="del" title="Löschen">${ICON.trash}</button>` : ''}<button class="btn icon" data-close>${ICON.close}</button></div>
+      ${can('events_manage') && can('settings') && !['package', 'doorbell'].includes(ev.grp) ? `<button class="btn small" id="fp" title="Diese Stelle künftig für „${esc(LABEL[ev.label] || ev.label)}“ ignorieren">Fehlalarm</button>` : ''}
+      ${can('events_manage') ? `<button class="btn small prot-btn ${ev.protected ? 'on' : ''}" id="prot" title="Geschützte Ereignisse werden nie automatisch gelöscht">${ev.protected ? ICON.lock + 'Geschützt' : ICON.unlock + 'Schützen'}</button>` : ''}
+      ${can('events_manage') ? `<button class="btn icon danger" id="del" title="Löschen" ${ev.protected ? 'disabled' : ''}>${ICON.trash}</button>` : ''}<button class="btn icon" data-close>${ICON.close}</button></div>
     <div class="m-body"><div class="m-cols">
       <div>${media}</div>
       <div style="display:flex;flex-direction:column;gap:14px">
@@ -423,7 +516,8 @@ async function openEvent(id) {
           ${ev.sub_label ? `<dt>${ev.grp === 'vehicle' ? 'Fahrzeug' : 'Gesicht'}</dt><dd class="who">${esc(ev.sub_label)}${ev.sub_score ? ` (${Math.round(ev.sub_score * 100)}%)` : ''}</dd>` : ''}
           ${ev.plate ? `<dt>Kennzeichen</dt><dd><span class="pill plate">${esc(ev.plate)}</span></dd>` : ''}
           ${ev.zones?.length ? `<dt>Zonen</dt><dd>${ev.zones.map(esc).join(', ')}</dd>` : ''}
-          ${(ev.alerts || []).map((a) => `<dt>${a.kind === 'line' ? 'Linie' : 'Verweilt'}</dt><dd>${esc(a.name)} · ${fmtTime(a.ts)}${a.seconds ? ` (${a.seconds} s)` : ''}</dd>`).join('')}
+          ${(ev.alerts || []).filter((a) => ['line', 'loiter'].includes(a.kind)).map((a) => `<dt>${a.kind === 'line' ? 'Linie' : 'Verweilt'}</dt><dd>${esc(a.name)} · ${fmtTime(a.ts)}${a.seconds ? ` (${a.seconds} s)` : ''}</dd>`).join('')}
+          ${ev.protected ? `<dt>Schutz</dt><dd id="arch">${archText(ev)}</dd>` : ''}
         </dl></div>
         ${faceBlock}
         ${ev.snapshot_url && can('download') ? `<a class="btn small" href="${ev.snapshot_url}" download>Snapshot herunterladen</a>` : ''}
@@ -432,9 +526,23 @@ async function openEvent(id) {
       </div></div></div>`);
   const evv = $('#evvideo', card);
   if (evv && ev.clip?.hls) playHls(evv, ev.clip.hls, ev.clip.offset);
+  const pb = $('#prot', card);
+  if (pb) pb.onclick = async () => {
+    try {
+      const r = await api(`/api/events/${id}/protect`, { method: 'POST', json: { protected: !ev.protected } });
+      ev.protected = r.protected; ev.archived = r.archived;
+      pb.classList.toggle('on', ev.protected); pb.innerHTML = ev.protected ? ICON.lock + 'Geschützt' : ICON.unlock + 'Schützen';
+      const d = $('#del', card); if (d) d.disabled = ev.protected;
+      toast(ev.protected ? `${ICON.lock}<div><b>Geschützt</b><div style="color:var(--muted);font-size:12px">Wird nicht automatisch gelöscht${r.archived === 'pending' ? ' · Kopie wird angelegt' : ''}</div></div>` : 'Schutz aufgehoben');
+      document.querySelector(`.ev[data-id="${id}"]`)?.replaceWith(eventCard({ ...ev, thumb_url: ev.thumb_url }));
+    } catch (e) { toast(`<span class="bad">${esc(e.message)}</span>`); }
+  };
+  const fnP = (m) => { if (m.type === 'protect' && m.id === id) { const a = $('#arch', card); if (a) a.innerHTML = archText(m); } };
+  listeners.add(fnP);
+  const oldClose = card.onclose; card.onclose = () => { listeners.delete(fnP); oldClose?.(); };
   const eh = $('#ev-hist', card); if (eh) eh.onclick = () => closeModal();
   const lf = $('#livefeed', card);
-  if (lf) { const t = setInterval(() => { lf.src = `/api/cameras/${ev.camera}/latest.jpg?w=1280&t=${Date.now()}`; }, 500); card.onclose = () => clearInterval(t); }
+  if (lf) { const t = setInterval(() => { lf.src = `/api/cameras/${ev.camera}/latest.jpg?w=1280&t=${Date.now()}`; }, 500); const oc = card.onclose; card.onclose = () => { clearInterval(t); oc?.(); }; }
   if ($('#fp', card)) $('#fp', card).onclick = async () => {
     const what = LABEL[ev.label] || ev.label;
     if (!confirm(`Das ist kein(e) ${what}?\n\nCamSpire ignoriert „${what}“ ab sofort an genau dieser Stelle von „${cam?.name || ev.camera}“ und löscht dieses Ereignis.\n(Rückgängig: Einstellungen → Kamera → Ignorierte Stellen)`)) return;
@@ -459,6 +567,14 @@ async function openEvent(id) {
 }
 
 // ---------- Gesichter
+function archText(ev) {
+  const a = ev.archived;
+  if (!a) return 'wird nicht automatisch gelöscht';
+  if (a === 'ok') return 'wird nicht gelöscht · Kopie im Archiv ✓';
+  if (a === 'pending') return 'wird nicht gelöscht · Kopie wird angelegt …';
+  return `wird nicht gelöscht · <span class="bad">Kopie fehlgeschlagen: ${esc(a.replace(/^error: /, ''))}</span>`;
+}
+
 async function loadPersons() { try { state.persons = await api('/api/faces/persons'); } catch { state.persons = []; } }
 
 pages.faces = async () => {
@@ -641,8 +757,11 @@ async function route() {
   state.page = page;
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
   try { cleanup = (await fn()) || null; } catch (e) { main.innerHTML = `<div class="empty">Fehler: ${esc(e.message)}</div>`; }
-  const ev = new URLSearchParams(location.hash.split('?')[1] || '').get('ev');
+  const qs = new URLSearchParams(location.hash.split('?')[1] || '');
+  const ev = qs.get('ev');
   if (page === 'events' && ev) openEvent(ev).catch(() => toast('Ereignis nicht mehr vorhanden'));
+  const camId = qs.get('cam');
+  if (page === 'live' && camId) { const c = state.cams.find((x) => x.id === camId); if (c) openCamera(c, { ring: qs.get('ring') === '1' }); }
 }
 window.addEventListener('hashchange', route);
 

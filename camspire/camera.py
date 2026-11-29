@@ -63,6 +63,8 @@ class CameraWorker:
         self.zones_px: dict[str, np.ndarray] = {}
         self.lines_px: dict[str, tuple] = {}
         self.plates = None              # PlateReader (gesetzt vom Context)
+        self.ptz = None                 # PtzController
+        self.packages = None            # PackageWatcher
         self.masks_px: list[np.ndarray] = []
         self.hwaccel = cam.hwaccel == "cuda"
         self.hw_failures = 0
@@ -214,6 +216,8 @@ class CameraWorker:
         run = (self.motion_active or self.tracker.has_moving()
                or (has_tracks and ts - last_detect > 10) or ts - last_detect > 30)
         if not run:
+            if self.packages:               # Pakete auch in ruhigen Phasen prüfen (wurde eins weggenommen?)
+                self.packages.feed(self, frame, self.tracker.tracks, ts)
             return
         self._did_detect = True
         self._det_count += 1
@@ -238,6 +242,16 @@ class CameraWorker:
             t.eligible = ((not self.cam.require_zone) or bool(t.zones) or bool(t.lines)) and \
                          ((not self.cfg.objects.require_movement) or t.moved)
         self.events.process(self.cam.id, tracks, ended, frame, ts)
+        if self.ptz and self.ptz.autotrack:
+            want = set(self.cam.ptz.track_objects or ["person"])
+            cands = [t for t in tracks if t.confirmed and t.misses == 0 and t.label in want and not t.stationary
+                     and (t.moved or not self.cfg.objects.require_movement)]
+            if cands:
+                best = max(cands, key=lambda t: (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]))
+                H, W = frame.shape[:2]
+                self.ptz.track(best.box, W, H, ts)
+        if self.packages:
+            self.packages.feed(self, frame, tracks, ts)
         self.last_tracks = [(t.label, t.group, t.box, t.score, t.id, t.stationary, t.confirmed,
                              t.face.name if (t.face and t.face.person_id) else (t.plate_name or t.plate)) for t in tracks]
 

@@ -239,6 +239,57 @@ Oben auf der Seite **Ereignisse** einfach beschreiben, was du suchst: „roter T
 auf der GPU), ältere Ereignisse werden nach dem Update im Hintergrund nacherfasst. Namen erkannter Personen und
 Kennzeichen findet die Suche ebenfalls. Abschaltbar unter *Einstellungen → Erkennung*.
 
+## Paket-Erkennung
+
+Im Kamera-Editor eine Zone um die Fläche vor der Tür legen und **„Paket-Zone“** einschalten. CamSpire merkt sich, wie
+die leere Fläche aussieht. Nachdem ein Zusteller (Person/Fahrzeug) da war, wird verglichen: Liegt dort etwas Neues,
+entscheidet die KI-Bildbeschreibung, ob es ein Paket, ein Karton oder eine Tüte ist. Das ergibt die Meldung
+**📦 Paket abgelegt**. Wird es wieder weggenommen, gibt es **📦 Paket weggenommen**, wenn möglich mit erkanntem Gesicht.
+Langsame Lichtwechsel lernt CamSpire mit. Voraussetzung ist die **Freitextsuche** (Einstellungen → Erkennung), weil
+sie dasselbe KI-Modell nutzt. In Home Assistant: `binary_sensor.…_paket_in_<zone>` und ein `event`.
+
+## Türklingel
+
+Im Kamera-Editor **„Ist eine Türklingel“** einschalten. Ausgelöst wird das Klingeln über einen dieser Wege:
+* aus **Home Assistant** (Reolink, Ring, Doorbird, Aqara … sind dort meist schon vorhanden) mit der Automation
+  „Klingel gedrückt“ → `camspire.ring` (Integration) oder `mqtt.publish` auf `camspire/<kamera>/ring`
+* per **HTTP**: `GET/POST https://<camspire>/api/cameras/<kamera>/ring?token=csp_…` (Shelly, Node-RED, Klingeltaster)
+* per **MQTT**: beliebige Nachricht auf `camspire/<kamera>/ring`
+
+Dann passiert Folgendes:
+* Ist die App offen, erscheint sofort das **Live-Bild als Vollbild** mit Gong.
+* Alle Geräte bekommen eine **Push-Meldung**, auch wenn unscharf geschaltet ist. Sie bleibt stehen, bis man sie
+  wegwischt, vibriert länger und öffnet beim Antippen direkt das Live-Bild.
+* Ein Ereignis „Klingel“ mit Bild und Aufnahme wird angelegt.
+
+Hinweis: Ein Vollbild über dem Sperrbildschirm wie bei einem Anruf kann eine Web-App unter Android/iOS nicht
+anzeigen. Die Meldung ist deshalb so laut und dauerhaft wie möglich gestaltet.
+
+## PTZ (schwenken, neigen, zoomen)
+
+Im Kamera-Editor **„PTZ über ONVIF“** einschalten und den ONVIF-Port eintragen (oft 80, 8000, 8080, bei Tapo 2020).
+Adresse und Zugangsdaten kommen aus der Stream-Adresse, wenn die Felder leer bleiben. Mit **„Verbindung testen“** prüfen.
+In der Großansicht der Kamera gibt es dann:
+* ein **Steuerkreuz**: gedrückt halten bewegt die Kamera, loslassen stoppt sie
+* **Zoom** sowie **Presets** anfahren und speichern
+* **Verfolgen**: Die Kamera schwenkt erkannten Personen (oder Autos, Tieren) nach und fährt nach einer einstellbaren
+  Zeit zur **Ausgangsposition** zurück. Wer manuell steuert, pausiert das Verfolgen für 15 Sekunden.
+
+Zonen, Linien und Masken beziehen sich auf das Bild. Bei schwenkenden Kameras gelten sie deshalb nur in der
+Ausgangsposition.
+
+## Geschützte Ereignisse & Archiv
+
+Im Ereignis auf **„Schützen“** tippen. Clip und Bild werden dann nie automatisch gelöscht, auch nicht von der
+Speicher-Obergrenze, und lassen sich auch nicht versehentlich löschen. Unter *Einstellungen → Aufnahme & Speicher →
+Geschützte Ereignisse* lässt sich zusätzlich eine **Kopie (MP4 + JPG)** anlegen:
+* auf der **Netzwerkfestplatte**, also auf derselben Freigabe wie die Aufnahmen, im Unterordner `camspire-archiv`
+* in einem **Ordner** im Container (Volume in `docker-compose.yml`, z. B. `- /mnt/usb/archiv:/archive`)
+* in der **Cloud per WebDAV**: Nextcloud (`https://cloud…/remote.php/dav/files/NAME/`), Synology WebDAV, MagentaCLOUD …
+
+Ein **automatischer Schutz** ist für Klingeln, Pakete, Linienüberquerungen und Verweilen einstellbar. Mit dem Filter
+**„Geschützt“** in den Ereignissen erscheinen alle geschützten Ereignisse.
+
 ## Gesichtserkennung – so lernt sie
 
 1. Unbekannte Gesichter landen unter **Gesichter → Unbekannt**, ähnliche werden automatisch gruppiert.
@@ -256,6 +307,57 @@ Stellschrauben in `faces:` – `recognition_threshold` höher = weniger Verwechs
 
 ## Home Assistant
 
+### Home-Assistant-Integration (HACS)
+
+Die Integration bindet CamSpire ohne MQTT ein und bringt mehr mit als MQTT:
+
+1. HACS → ⋮ → **Benutzerdefinierte Repositories** → `https://github.com/rhineworks-code/CamSpire-NVR`, Typ **Integration**
+   → hinzufügen → „CamSpire NVR“ installieren → Home Assistant neu starten.
+2. *Einstellungen → Geräte & Dienste → Integration hinzufügen → CamSpire NVR*: Adresse (z. B. `http://192.168.1.20:5080`)
+   und ein **API-Token** (CamSpire → Mein Konto → API-Tokens, am besten von einem Admin) eintragen.
+3. Unter *Konfigurieren* den **RTSP-Port** eintragen, den `docker-compose.yml` freigibt (Standard 8554, neben Frigate z. B. 8564).
+
+Das bringt die Integration mit:
+
+| | |
+|---|---|
+| `camera.camspire_<kamera>` | Live-Bild über CamSpires RTSP (belastet die Kamera nicht), Standbild |
+| `binary_sensor` | Person / Fahrzeug / Tier erkannt, Paket liegt da |
+| `sensor` | **„<Name> zuletzt gesehen“ je angelernter Person** (Zeitpunkt + Kamera), letztes Ereignis je Kamera, Ereignisse heute |
+| `switch` | Scharf, Erkennung je Kamera, automatisch verfolgen (PTZ) |
+| `event` | Ereignis je Kamera (person/vehicle/animal/package/package_taken), **Klingel** (Gerätetyp Türklingel) |
+| Medien | *Medien → CamSpire*: Kameras → Tage → alle Clips mit Vorschaubild, plus „Geschützte Ereignisse“ |
+| HA-Ereignis | `camspire_event` mit `camera`, `type`, `name`, `plate`, `event_id`, für Automationen |
+| Dienste | `camspire.ring`, `camspire.protect_event`, `camspire.export_event` (MP4 nach `/media/camspire`), `camspire.ptz_preset`, `camspire.arm` |
+
+### Lovelace-Karte
+
+Die Integration registriert die Karte automatisch, sie erscheint als **„CamSpire“** in der Kartenauswahl:
+
+```yaml
+type: custom:camspire-card
+camera: camera.camspire_einfahrt
+hours: 24      # Länge der Zeitachse
+events: 6      # Vorschaubilder darunter (0 = aus)
+```
+
+Die Karte zeigt oben das Live-Bild, darunter eine **Mini-Zeitachse** der letzten Stunden mit farbigen Ereignissen
+(Vorschau beim Überfahren, Klick spielt den Clip ab) und die letzten Ereignisse als Vorschaubilder.
+
+### Beispiel: Klingel aus Home Assistant
+
+```yaml
+alias: Klingel an CamSpire weitergeben
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.reolink_doorbell_besucher
+    to: "on"
+actions:
+  - action: camspire.ring
+    data:
+      camera: camera.camspire_haustur
+```
+
 ### MQTT (automatisch)
 
 `mqtt.enabled: true` setzen – CamSpire legt per Discovery pro Kamera ein Gerät **„CamSpire &lt;Kamera&gt;“** an:
@@ -272,6 +374,8 @@ Stellschrauben in `faces:` – `recognition_threshold` höher = weniger Verwechs
 | `event` Verweilen in Zone | `event.camspire_einfahrt_verweilen_in_tor` |
 | `sensor` Letztes Kennzeichen (+ Name, bekannt) | `sensor.camspire_einfahrt_letztes_kennzeichen` |
 | `switch` Scharf (Gerät „CamSpire NVR“) | `switch.camspire_nvr_scharf` |
+| `event` Klingel | `event.camspire_haustur_klingel` |
+| `binary_sensor` / `event` Paket je Paket-Zone | `binary_sensor.camspire_haustur_paket_in_tuer` |
 
 Jedes Ereignis kommt außerdem als JSON auf `camspire/events` (`type`: `new` / `update` / `end`).
 
@@ -338,6 +442,9 @@ Kamera ──RTSP──► go2rtc ──┬──► ffmpeg (NVDEC) ► Bewegung
 | `GET /api/search?q=roter+Transporter` | Freitextsuche |
 | `GET/PUT /api/alarm {"armed": true}` | scharf/unscharf |
 | `GET /api/events?plate=BNAB` | Ereignisse nach Kennzeichen |
+| `GET/POST /api/cameras/<id>/ring` | Türklingel auslösen |
+| `POST /api/events/<id>/protect {"protected": true}` | Ereignis schützen |
+| `POST /api/cameras/<id>/ptz/move {"pan":0.5,"tilt":0,"zoom":0}` | PTZ bewegen (`/stop`, `/goto`, `/presets`) |
 
 Vollständig unter `/api/docs`.
 

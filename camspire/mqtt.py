@@ -38,6 +38,7 @@ class Mqtt:
         self.on_detect_switch = on_detect_switch
         self.on_arm: Callable[[bool], None] | None = None
         self.armed_now: Callable[[], bool] | None = None
+        self.on_ring: Callable[[str], None] | None = None
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"camspire-{int(time.time())}")
         if self.m.username:
             self.client.username_pw_set(self.m.username, self.m.password)
@@ -76,6 +77,7 @@ class Mqtt:
         self._pub(f"{self.p}/available", "online", retain=True)
         client.subscribe(f"{self.p}/+/detect/set")
         client.subscribe(f"{self.p}/armed/set")
+        client.subscribe(f"{self.p}/+/ring")
         client.subscribe(f"{self.m.discovery_prefix}/status")
         self._remove_legacy()
         self._discovery()
@@ -97,6 +99,10 @@ class Mqtt:
                 self.on_arm(payload.upper() in ("ON", "1", "TRUE", "ARMED"))
             return
         parts = msg.topic.split("/")
+        if len(parts) == 3 and parts[2] == "ring" and self.on_ring:
+            if payload.upper() not in ("OFF", "0", "FALSE", ""):
+                self.on_ring(parts[1])
+            return
         if len(parts) == 4 and parts[2] == "detect" and parts[3] == "set":
             on = payload.upper() == "ON"
             self.on_detect_switch(parts[1], on)
@@ -163,6 +169,21 @@ class Mqtt:
                     "name": f"Verweilen in {z}", "unique_id": vuid, "device": dev, "availability": avail,
                     "state_topic": f"{self.p}/{cid}/loiter/{z}", "event_types": ["person", "vehicle", "animal"],
                     "icon": "mdi:timer-sand"}))
+        if cam.doorbell or all_zones:
+            items.append((f"{dp}/event/camspire_{cid}_doorbell/config", {
+                "name": "Klingel", "unique_id": f"camspire_{cid}_doorbell", "device": dev, "availability": avail,
+                "state_topic": f"{self.p}/{cid}/doorbell", "event_types": ["ring"], "device_class": "doorbell",
+                "icon": "mdi:doorbell"}))
+        for z, zc in cam.zones.items():
+            if zc.packages or all_zones:
+                puid = f"camspire_{cid}_{z}_package"
+                items.append((f"{dp}/binary_sensor/{puid}/config", {
+                    "name": f"Paket in {z}", "unique_id": puid, "device": dev, "availability": avail,
+                    "state_topic": f"{self.p}/{cid}/package/{z}", "icon": "mdi:package-variant-closed"}))
+                items.append((f"{dp}/event/{puid}_event/config", {
+                    "name": f"Paket {z}", "unique_id": f"{puid}_event", "device": dev, "availability": avail,
+                    "state_topic": f"{self.p}/{cid}/package/{z}/event", "event_types": ["delivered", "taken"],
+                    "icon": "mdi:package-variant"}))
         if cam.plates or all_zones:
             items.append((f"{dp}/sensor/camspire_{cid}_plate/config", {
                 "name": "Letztes Kennzeichen", "unique_id": f"camspire_{cid}_plate", "device": dev,
@@ -224,6 +245,15 @@ class Mqtt:
         self._pub(f"{self.p}/{cam}/plate/attributes", {"name": name, "known": bool(name), "score": round(score, 3),
                                                        "event_id": event_id, "time": time.strftime("%Y-%m-%dT%H:%M:%S")},
                   retain=True)
+
+    def ring(self, cam: str, ev: dict) -> None:
+        self._pub(f"{self.p}/{cam}/doorbell", {"event_type": "ring", "event_id": ev.get("id")})
+
+    def package(self, cam: str, zone: str, label: str, present: bool, ev: dict) -> None:
+        self._pub(f"{self.p}/{cam}/package/{zone}", "ON" if present else "OFF", retain=True)
+        self._pub(f"{self.p}/{cam}/package/{zone}/event", {
+            "event_type": "delivered" if label == "package" else "taken", "event_id": ev.get("id"),
+            "name": ev.get("sub_label")})
 
     def armed_state(self, on: bool) -> None:
         self._pub(f"{self.p}/armed/state", "ON" if on else "OFF", retain=True)

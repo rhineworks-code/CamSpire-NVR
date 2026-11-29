@@ -54,6 +54,10 @@ class Context:
         self.plates = None
         self.search = None
         self.alarm = None
+        self.archive = None
+        self.packages = None
+        self.ptz: dict = {}
+        self._last_ring: dict[str, float] = {}
         self._apply_lock = threading.RLock()
 
     # ------------------------------------------------------------------ Aufbau
@@ -74,6 +78,10 @@ class Context:
         self._wire_mqtt()
         self._load_plates(cfg)
         self._load_search(cfg)
+        from .archive import Archive
+        self.archive = Archive(self)
+        self.events.archive = self.archive
+        self._load_packages(cfg)
         try:
             from .push import Push
             self.push = Push(self.db, self.paths.config.parent, self.auth, self)
@@ -90,6 +98,7 @@ class Context:
 
         self.storage.start()
         self.retention = Retention(cfg, paths, self.db, self.faces, self.storage)
+        self.retention.archive = self.archive
         self.retention.measure()
 
     def start(self) -> None:
@@ -164,6 +173,38 @@ class Context:
         if self.mqtt and self.alarm:
             self.mqtt.on_arm = lambda on: threading.Thread(target=self.alarm.set, args=(on,), daemon=True).start()
             self.mqtt.armed_now = self.alarm.armed
+        if self.mqtt:
+            self.mqtt.on_ring = lambda cid: threading.Thread(target=self.ring, args=(cid, "mqtt"), daemon=True).start()
+
+    # ------------------------------------------------------------------ Türklingel
+    def ring(self, cid: str, source: str = "api") -> dict:
+        cam = self.cfg.cameras.get(cid)
+        if not cam:
+            raise KeyError(cid)
+        now = time.time()
+        if now - self._last_ring.get(cid, 0) < 10:
+            return {"ok": True, "ignored": "kurz zuvor schon geklingelt"}
+        self._last_ring[cid] = now
+        w = self.workers.get(cid)
+        frame = w.latest_frame() if w else None
+        log.info("[%s] Es klingelt (%s)", cid, source)
+        self.hub.publish({"type": "ring", "camera": cid, "ts": now})
+        ev = self.events.special(cid, "doorbell", "doorbell", frame, now, duration=20)
+        if self.mqtt:
+            self.mqtt.ring(cid, ev)
+        return {"ok": True, "event_id": ev["id"]}
+
+    # ------------------------------------------------------------------ Pakete
+    def _load_packages(self, cfg) -> None:
+        wants = any(z.packages for c in cfg.cameras.values() for z in c.zones.values())
+        if wants and self.packages is None:
+            if self.search is None:
+                log.warning("Paket-Erkennung braucht die Freitextsuche (KI-Bildbeschreibung) – bitte einschalten")
+            from .packages import PackageWatcher
+            self.packages = PackageWatcher(self)
+        for cid, w in self.workers.items():
+            cam = cfg.cameras.get(cid)
+            w.packages = self.packages if (cam and any(z.packages for z in cam.zones.values())) else None
 
     def _load_plates(self, cfg) -> None:
         m = self.paths.models
@@ -210,6 +251,14 @@ class Context:
                 rec.start()
         w = CameraWorker(cfg, cam, self.detector, self.events, self.faces, cfg.detector.gpu_id)
         w.plates = self.plates
+        w.packages = self.packages if any(z.packages for z in cam.zones.values()) else None
+        old = self.ptz.pop(cid, None)
+        if old:
+            old.stop_all()
+        if cam.ptz.enabled:
+            from .ptz import PtzController
+            self.ptz[cid] = PtzController(cam)
+        w.ptz = self.ptz.get(cid)
         self.workers[cid] = w
         if start:
             w.start()
@@ -250,6 +299,9 @@ class Context:
                          "für schnelleren Bildaufbau", cid, ", ".join(slow))
 
     def _drop_camera(self, cid) -> None:
+        p = self.ptz.pop(cid, None)
+        if p:
+            p.stop_all()
         w = self.workers.pop(cid, None)
         if w:
             w.stop()
@@ -345,6 +397,7 @@ class Context:
                 w.detector, w.faces = self.detector, self.faces
             self._load_plates(new)
             self._load_search(new)
+            self._load_packages(new)
             if self.alarm:
                 self.alarm._changed()
             log.info("Einstellungen übernommen: %s", ", ".join(changed) or "keine laufenden Dienste betroffen")

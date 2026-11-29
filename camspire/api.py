@@ -109,7 +109,7 @@ def create_app(ctx) -> FastAPI:
             cam = m.group(1)
         if path.startswith("/api/users"):
             return None, None, True
-        if path.startswith(("/api/settings", "/api/storage")):
+        if path.startswith(("/api/settings", "/api/storage", "/api/archive", "/api/ptz/test")):
             return ["settings"], None, False
         if path.startswith("/api/alarm"):
             return (None if method == "GET" else ["arm"]), None, False
@@ -127,6 +127,10 @@ def create_app(ctx) -> FastAPI:
             perm = ["history", "events"]        # Ereignis-Clips laufen ebenfalls über HLS
         elif m and path.endswith("/detect"):
             perm = ["detect_toggle"]
+        elif m and path.endswith("/ring"):
+            perm = ["live", "events"]
+        elif m and "/ptz" in path:
+            perm = ["ptz"] if method != "GET" else ["ptz", "live"]
         elif m and path.endswith((".jpg",)):
             perm = ["live", "events", "history", "settings"]
         elif path.startswith("/media/"):
@@ -201,6 +205,8 @@ def create_app(ctx) -> FastAPI:
                 "record": mode != "off", "record_mode": mode,
                 "zones": {n: z.points for n, z in cam.zones.items()},
                 "lines": list(cam.lines), "plates": cam.plates and bool(ctx.plates),
+                "doorbell": cam.doorbell, "ptz": cam.ptz.enabled, "autotrack": cam.ptz.autotrack,
+                "packages": [n for n, z in cam.zones.items() if z.packages],
                 "live_stream": f"{cid}_sub" if cam.sub else cid, "main_stream": cid,
                 # H.264-Varianten (Umwandlung auf der GPU), falls der Browser H.265 nicht kann
                 "live_stream_h264": (f"{cid}_sub_h264" if cam.sub else f"{cid}_h264") if tc != "off" else None,
@@ -233,6 +239,131 @@ def create_app(ctx) -> FastAPI:
         if data is None:
             raise HTTPException(503, "Noch kein Bild")
         return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    # ------------------------------------------------------------------ Türklingel
+    @app.api_route("/api/cameras/{cid}/ring", methods=["GET", "POST"])
+    def ring(cid: str):
+        """Klingeln auslösen – z. B. aus Home Assistant, Node-RED oder direkt von der Klingel (HTTP-Aufruf)."""
+        if not ctx.cfg.cameras.get(cid):
+            raise HTTPException(404)
+        if not ctx.cfg.cameras[cid].doorbell:
+            raise HTTPException(400, "Für diese Kamera ist „Türklingel“ nicht eingeschaltet")
+        return ctx.ring(cid, "http")
+
+    # ------------------------------------------------------------------ PTZ
+    def _ptz(cid: str):
+        p = ctx.ptz.get(cid)
+        if not p:
+            raise HTTPException(404, "PTZ ist für diese Kamera nicht eingeschaltet")
+        return p
+
+    def _ptz_call(fn):
+        from .onvif import OnvifError
+        try:
+            return fn()
+        except OnvifError as e:
+            raise HTTPException(502, str(e))
+
+    @app.get("/api/cameras/{cid}/ptz")
+    async def ptz_status(cid: str):
+        p = _ptz(cid)
+        presets = []
+        try:
+            presets = await asyncio.to_thread(p.presets)
+        except Exception:
+            pass
+        return {**p.status(), "presets": presets}
+
+    @app.post("/api/cameras/{cid}/ptz/move")
+    async def ptz_move(cid: str, request: Request):
+        b = await request.json()
+        p = _ptz(cid)
+        await asyncio.to_thread(_ptz_call, lambda: p.move(float(b.get("pan", 0)), float(b.get("tilt", 0)), float(b.get("zoom", 0))))
+        return {"ok": True}
+
+    @app.post("/api/cameras/{cid}/ptz/stop")
+    async def ptz_stop(cid: str):
+        p = _ptz(cid)
+        await asyncio.to_thread(_ptz_call, p.stop)
+        return {"ok": True}
+
+    @app.post("/api/cameras/{cid}/ptz/goto")
+    async def ptz_goto(cid: str, request: Request):
+        b = await request.json()
+        p = _ptz(cid)
+        await asyncio.to_thread(_ptz_call, lambda: p.goto(str(b["token"])))
+        return {"ok": True}
+
+    @app.post("/api/cameras/{cid}/ptz/presets")
+    async def ptz_set_preset(cid: str, request: Request):
+        b = await request.json()
+        name = str(b.get("name") or "").strip()[:40]
+        if not name:
+            raise HTTPException(400, "Name fehlt")
+        p = _ptz(cid)
+        tok = await asyncio.to_thread(_ptz_call, lambda: p.set_preset(name))
+        return {"token": tok, "presets": await asyncio.to_thread(_ptz_call, lambda: p.presets(True))}
+
+    @app.delete("/api/cameras/{cid}/ptz/presets/{token}")
+    async def ptz_del_preset(cid: str, token: str):
+        p = _ptz(cid)
+        await asyncio.to_thread(_ptz_call, lambda: p.remove_preset(token))
+        return {"presets": await asyncio.to_thread(_ptz_call, lambda: p.presets(True))}
+
+    @app.post("/api/cameras/{cid}/ptz/autotrack")
+    async def ptz_autotrack(cid: str, request: Request):
+        b = await request.json()
+        p = _ptz(cid)
+        p.autotrack = bool(b.get("enabled"))
+        if cid in ctx.cfg.cameras:
+            ctx.cfg.cameras[cid].ptz.autotrack = p.autotrack     # ohne Kamera-Neustart übernehmen
+            from .config import save_config
+            await asyncio.to_thread(save_config, paths.config, ctx.cfg)
+        return p.status()
+
+    @app.post("/api/ptz/test")
+    async def ptz_test(request: Request):
+        """Einstellungen → Kamera → PTZ „Testen“."""
+        from .config import CameraCfg
+        from .onvif import Onvif, OnvifError
+        from .ptz import credentials
+        raw = await request.json()
+        cid = raw.pop("_id", "")
+        old = ctx.cfg.cameras.get(cid)
+        ptz = raw.get("ptz") or {}
+        if ptz.get("password") == "********":
+            ptz["password"] = old.ptz.password if old else ""
+        cam = CameraCfg.model_validate({**raw, "ptz": ptz})
+        host, port, user, pw = credentials(cam)
+        if not host:
+            return {"ok": False, "message": "Keine Adresse – Stream-URL oder PTZ-Adresse eintragen"}
+
+        def run():
+            c = Onvif(host, port, user, pw)
+            try:
+                info = c.connect()
+                pr = c.presets()
+                return {"ok": True, "message": f"Verbunden – {len(pr)} Presets", "presets": pr, **info}
+            except OnvifError as e:
+                return {"ok": False, "message": str(e)}
+        return await asyncio.to_thread(run)
+
+    # ------------------------------------------------------------------ Geschützte Ereignisse
+    @app.post("/api/events/{eid}/protect")
+    async def protect_event(eid: str, request: Request):
+        b = await request.json()
+        try:
+            return await asyncio.to_thread(ctx.archive.protect, eid, bool(b.get("protected", True)))
+        except KeyError:
+            raise HTTPException(404)
+
+    @app.post("/api/archive/test")
+    async def archive_test(request: Request):
+        from .config import SECRET, ArchiveCfg
+        raw = await request.json()
+        if raw.get("password") == SECRET:
+            raw["password"] = ctx.cfg.archive.password
+        return await asyncio.to_thread(ctx.archive.test, ArchiveCfg.model_validate(raw))
 
     @app.post("/api/cameras/{cid}/detect")
     def toggle_detect(cid: str, body: DetectToggle):
@@ -334,7 +465,7 @@ def create_app(ctx) -> FastAPI:
     @app.get("/api/events")
     def events(request: Request, camera: str | None = None, grp: str | None = None, label: str | None = None,
                person: str | None = None, before: float | None = None, after: float | None = None,
-               plate: str | None = None, limit: int = 60):
+               plate: str | None = None, protected: bool = False, limit: int = 60):
         sql, args = "SELECT * FROM events WHERE 1=1", []
         cs, ca = _cam_sql(request)
         sql += cs
@@ -351,6 +482,8 @@ def create_app(ctx) -> FastAPI:
         elif person:
             sql += " AND sub_label=?"
             args.append(person)
+        if protected:
+            sql += " AND protected=1"
         if plate == "__any__":
             sql += " AND plate IS NOT NULL"
         elif plate:
@@ -407,6 +540,35 @@ def create_app(ctx) -> FastAPI:
         res.sort(key=lambda e: (-e["match"], -e["start_ts"]))
         return {"results": res[:limit], "enabled": bool(ctx.search)}
 
+    # ------------------------------------------------------------------ Home-Assistant-Integration
+    @app.get("/api/ha/state")
+    def ha_state(request: Request):
+        """Kompakter Gesamtzustand für die HACS-Integration (alle 15 s abgefragt, dazu Live-Ereignisse per WebSocket)."""
+        cams_ok = allowed_cams(request)
+        pk = ctx.packages.status() if ctx.packages else {}
+        cams = []
+        for cid, cam in ctx.cfg.cameras.items():
+            if cams_ok is not None and cid not in cams_ok:
+                continue
+            w = ctx.workers.get(cid)
+            st = w.stats() if w else {}
+            last = db.one("SELECT id, label, grp, start_ts, sub_label, plate FROM events WHERE camera=? "
+                          "ORDER BY start_ts DESC LIMIT 1", (cid,))
+            cams.append({"id": cid, "name": cam.name, "detect": cam.detect.enabled and (st or {}).get("enabled", True),
+                         "status": (st or {}).get("status"), "counts": ctx.events.counts.get(cid, {}),
+                         "doorbell": cam.doorbell, "ptz": cam.ptz.enabled, "autotrack": cam.ptz.autotrack,
+                         "plates": cam.plates, "lines": list(cam.lines),
+                         "packages": {z: bool(pk.get(cid, {}).get(z)) for z, zc in cam.zones.items() if zc.packages},
+                         "last_event": last})
+        persons = db.query("""SELECT p.id, p.name,
+              (SELECT MAX(start_ts) FROM events e WHERE e.person_id=p.id) AS last_seen,
+              (SELECT camera FROM events e WHERE e.person_id=p.id ORDER BY start_ts DESC LIMIT 1) AS last_camera
+            FROM persons p ORDER BY p.name COLLATE NOCASE""")
+        today = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+        n_today = db.one("SELECT COUNT(*) AS n FROM events WHERE start_ts>=?", (today,))["n"]
+        return {"version": __version__, "alarm": ctx.alarm.state() if ctx.alarm else None, "cameras": cams,
+                "persons": persons, "events_today": n_today}
+
     @app.get("/api/alarm")
     def alarm_get():
         return ctx.alarm.state() if ctx.alarm else {"armed": True, "mode": "always"}
@@ -439,6 +601,8 @@ def create_app(ctx) -> FastAPI:
         ev = db.one("SELECT * FROM events WHERE id=?", (eid,))
         if not ev:
             raise HTTPException(404)
+        if ev.get("protected"):
+            raise HTTPException(409, "Ereignis ist geschützt – erst den Schutz aufheben")
         for k in ("snapshot", "thumb"):
             if ev.get(k):
                 (paths.media / ev[k]).unlink(missing_ok=True)

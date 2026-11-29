@@ -1,0 +1,69 @@
+ring:
+  fields:
+    camera:
+      required: true
+      example: camera.camspire_haustuer
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: camspire
+protect_event:
+  fields:
+    event_id:
+      required: true
+      example: "1764500000-ab12cd"
+      selector:
+        text:
+    protected:
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: camspire
+export_event:
+  fields:
+    event_id:
+      required: true
+      selector:
+        text:
+    folder:
+      example: /media/camspire
+      selector:
+        text:
+    filename:
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: camspire
+ptz_preset:
+  fields:
+    camera:
+      required: true
+      example: camera.camspire_einfahrt
+      selector:
+        text:
+    preset:
+      required: true
+      example: Einfahrt
+      selector:
+        text:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: camspire
+arm:
+  fields:
+    armed:
+      default: true
+      selector:
+        boolean:
+    config_entry_id:
+      selector:
+        config_entry:
+          integration: camspire

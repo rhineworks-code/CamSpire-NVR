@@ -436,3 +436,58 @@ main { overflow-x: hidden; }
 .sched-row .btn { margin-left: auto; }
 .plate-row input { flex: 1; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 7px 9px; }
 .plate-row .plate-in { flex: 0 1 160px; font-family: ui-monospace, Menlo, monospace; letter-spacing: .05em; text-transform: uppercase; }
+
+/* ---------- Pakete / Klingel ---------- */
+.c-package { color: #f0a35e; }
+.c-doorbell { color: #f472b6; }
+.count.c-package { background: rgba(240,163,94,.16); }
+.count.c-doorbell { background: rgba(244,114,182,.16); }
+.ring-banner { display: flex; align-items: center; gap: 10px; padding: 12px 18px; margin: -1px -1px 0; border-radius: 18px 18px 0 0;
+  background: linear-gradient(90deg, #db2777, #7c3aed); color: #fff; font-size: 15px; animation: ringpulse 1.2s ease-in-out infinite alternate; }
+.ring-banner svg { width: 24px; height: 24px; animation: ringshake .6s ease-in-out infinite; transform-origin: 50% 10%; }
+.ring-banner span { opacity: .85; margin-left: auto; font-size: 13px; }
+@keyframes ringpulse { from { filter: brightness(1); } to { filter: brightness(1.18); } }
+@keyframes ringshake { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 75% { transform: rotate(14deg); } }
+.modal-card.ringing { box-shadow: 0 0 0 2px #db2777, 0 20px 60px rgba(219,39,119,.35); }
+
+/* ---------- Geschützt ---------- */
+.ev .thumb .prot { position: absolute; right: 8px; bottom: 8px; width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center;
+  background: rgba(10,14,26,.75); color: #fbbf24; }
+.ev .thumb .prot svg { width: 15px; height: 15px; }
+.prot-btn.on { color: #fbbf24; border-color: rgba(251,191,36,.5); background: rgba(251,191,36,.1); }
+.btn:disabled { opacity: .4; cursor: not-allowed; }
+
+/* ---------- PTZ ---------- */
+.cam-big { position: relative; display: flex; flex-direction: column; gap: 12px; }
+.ptz { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--line); border-radius: 16px; background: var(--panel); }
+.ptz-pad { display: grid; grid-template-columns: repeat(3, 44px); grid-template-rows: repeat(3, 44px); gap: 4px; }
+.ptz-pad button, .ptz-zoom button { border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 12px; cursor: pointer;
+  display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 20px; font-weight: 600; }
+.ptz-pad button svg { width: 20px; height: 20px; }
+.ptz-pad button.on, .ptz-zoom button.on, .ptz-pad button:active, .ptz-zoom button:active { background: var(--accent); color: #06101a; border-color: var(--accent); }
+.ptz-pad .up { grid-column: 2; grid-row: 1; } .ptz-pad .left { grid-column: 1; grid-row: 2; } .ptz-pad .home { grid-column: 2; grid-row: 2; }
+.ptz-pad .right { grid-column: 3; grid-row: 2; } .ptz-pad .down { grid-column: 2; grid-row: 3; }
+.ptz-pad .left svg { transform: rotate(-90deg); } .ptz-pad .right svg { transform: rotate(90deg); } .ptz-pad .down svg { transform: rotate(180deg); }
+.ptz-pad .home { color: var(--muted); }
+.ptz-zoom { display: flex; flex-direction: column; gap: 4px; }
+.ptz-zoom button { width: 44px; height: 64px; }
+.ptz-side { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 200px; }
+.ptz-side select { background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.ptz-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.ptz-row .btn.on { color: var(--accent); border-color: var(--accent); }
+.ptz-speed { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.ptz-speed input { flex: 1; }
+.ptz-msg { font-size: 12px; color: var(--muted); }
+.ptz-msg.bad { color: var(--bad, #f87171); }
+.hint-box { border: 1px solid var(--line); border-radius: 12px; padding: 10px 14px; font-size: 13px; margin-top: 8px; background: var(--bg); }
+.hint-box ul { margin: 6px 0 0; padding-left: 18px; } .hint-box li { margin: 4px 0; } .hint-box code { word-break: break-all; }
+.switch.small { transform: scale(.85); }
+@media (min-width: 1100px) {
+  .cam-big:has(.ptz) { flex-direction: row; align-items: stretch; }
+  .cam-big:has(.ptz) > #tile { flex: 1; min-width: 0; }
+  .cam-big .ptz { flex-direction: column; align-items: stretch; width: 250px; flex: 0 0 250px; justify-content: flex-start; }
+  .cam-big .ptz .ptz-pad { align-self: center; }
+  .cam-big .ptz .ptz-zoom { flex-direction: row; justify-content: center; }
+  .cam-big .ptz .ptz-zoom button { width: 64px; height: 40px; }
+  .cam-big .ptz .ptz-side { min-width: 0; }
+}
