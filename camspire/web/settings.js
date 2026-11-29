@@ -112,7 +112,7 @@ export async function settingsPage(helpers, editId = null) {
   const me = H.state.me;
   const canCfg = me.is_admin || me.perms.includes('settings');
   const tabs = [];
-  if (canCfg) tabs.push(['cameras', 'Kameras'], ['detect', 'Erkennung'], ['faces', 'Gesichter'], ['record', 'Aufnahme & Speicher'], ['ha', 'Home Assistant'], ['access', 'Netzwerk']);
+  if (canCfg) tabs.push(['cameras', 'Kameras'], ['detect', 'Erkennung'], ['faces', 'Gesichter'], ['alarm', 'Alarm & Kennzeichen'], ['record', 'Aufnahme & Speicher'], ['ha', 'Home Assistant'], ['access', 'Netzwerk']);
   if (me.is_admin) tabs.push(['users', 'Benutzer']);
   tabs.push(['account', 'Mein Konto']);
   if (canCfg) await load();
@@ -146,9 +146,9 @@ export async function settingsPage(helpers, editId = null) {
 
 function renderTab() {
   const el = H.$('#stab');
-  const r = { cameras: tabCameras, detect: tabDetect, faces: tabFaces, record: tabRecord, ha: tabHA, access: tabAccess,
+  const r = { cameras: tabCameras, detect: tabDetect, faces: tabFaces, alarm: tabAlarm, record: tabRecord, ha: tabHA, access: tabAccess,
     users: usersTab, account: accountTab }[S.tab];
-  H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
+  H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
   r(el);
 }
 
@@ -171,7 +171,7 @@ async function tabCameras(el) {
         <img loading="lazy" src="/api/cameras/${id}/frame.jpg?w=320" onerror="this.style.visibility='hidden'" alt="">
         <div class="info"><div class="n">${H.esc(c.name)} <span class="pill ${st === 'online' ? 'ok' : st === 'neu' ? '' : 'bad'}">${st}</span></div>
           <div class="m">${H.esc(maskUrl(c.main))}</div>
-          <div class="m">${c.sub ? 'Substream ✓ · ' : ''}${c.detect.fps} fps · ${Object.keys(c.zones || {}).length} Zonen · ${c.faces ? 'Gesichter · ' : ''}${{ events: 'Ereignis-Aufnahme', continuous: 'Daueraufnahme', off: 'keine Aufnahme' }[!c.record ? 'off' : (c.record_mode && c.record_mode !== 'default' ? c.record_mode : S.cfg.record.mode)]}${c.detect.enabled ? '' : ' · Erkennung aus'}</div></div>
+          <div class="m">${c.sub ? 'Substream ✓ · ' : ''}${c.detect.fps} fps · ${Object.keys(c.zones || {}).length} Zonen · ${Object.keys(c.lines || {}).length ? `${Object.keys(c.lines).length} Linien · ` : ''}${c.plates ? 'Kennzeichen · ' : ''}${c.faces ? 'Gesichter · ' : ''}${{ events: 'Ereignis-Aufnahme', continuous: 'Daueraufnahme', off: 'keine Aufnahme' }[!c.record ? 'off' : (c.record_mode && c.record_mode !== 'default' ? c.record_mode : S.cfg.record.mode)]}${c.detect.enabled ? '' : ' · Erkennung aus'}</div></div>
         <button class="btn small">Bearbeiten</button></div>`;
     }).join('')}</div>`;
   H.$('#cam-add', el).onclick = () => openCameraEditor(null);
@@ -182,7 +182,7 @@ async function tabCameras(el) {
 function newCamera(name = '') {
   return { name, main: '', sub: null, detect: { stream: 'sub', width: null, height: null, fps: 5, enabled: true },
     hwaccel: 'cuda', faces: true, record: true, record_mode: 'default', events_days: null, continuous_days: null,
-    live_transcode: 'auto', objects: null, zones: {}, require_zone: false, masks: [],
+    live_transcode: 'auto', objects: null, zones: {}, lines: {}, require_zone: false, plates: false, masks: [],
     motion: { threshold: 25, min_area: 0.002 } };
 }
 
@@ -221,13 +221,15 @@ export function openCameraEditor(id, preset = null) {
         ${row('GPU-Dekodierung (NVDEC)', `<button type="button" class="switch" id="c-hw"></button>`)}
         ${row('Objekte', `${toggle('use', 'og')} <span class="muted">globale Auswahl verwenden</span><div id="c-objs"></div>`)}
         ${row('Gesichtserkennung', toggle('faces', 'cam'))}
+        ${row('Kennzeichenerkennung', toggle('plates', 'cam'), 'liest Nummernschilder von Fahrzeugen – nutzt dafür den Hauptstream; bekannte Kennzeichen unter „Alarm & Kennzeichen“')}
         ${row('Bewegungsempfindlichkeit', range('motion.threshold', 5, 80, 1, 'v', 'cam'), 'kleiner = empfindlicher')}
         ${row('Mindestgröße Bewegung', range('motion.min_area', 0.0005, 0.02, 0.0005, 'pct1', 'cam'), 'Anteil des Bildes')}
       </section>
-      <section><h3>Zonen & Masken</h3>
-        <p class="muted" style="margin:0 0 10px">Zone/Maske links auswählen, dann ins Bild klicken, um Punkte zu setzen. Punkte lassen sich ziehen, Doppelklick entfernt einen Punkt. Masken blenden Bereiche aus (Bäume, Straße, Zeitstempel).</p>
+      <section><h3>Zonen, Linien & Masken</h3>
+        <p class="muted" style="margin:0 0 10px">Eintrag links auswählen, dann ins Bild klicken, um Punkte zu setzen. Punkte lassen sich ziehen, Doppelklick entfernt einen Punkt.
+          <b>Zonen</b> markieren Bereiche (optional mit „Verweilen melden“), <b>Linien</b> melden das Überqueren (mit Richtung), <b>Masken</b> blenden Bereiche aus (Bäume, Straße, Zeitstempel).</p>
         <div class="zone-editor" id="ze"></div>
-        ${row('Nur Ereignisse in Zonen', toggle('require_zone', 'cam'), 'Objekte außerhalb aller Zonen lösen nichts aus')}
+        ${row('Nur Ereignisse in Zonen', toggle('require_zone', 'cam'), 'Objekte außerhalb aller Zonen (und ohne Linienüberquerung) lösen nichts aus')}
         ${row('Ignorierte Stellen', '<div id="c-ign" style="width:100%"></div>', 'per „Fehlalarm“ im Ereignis markiert – dort wird das Objekt nicht mehr erkannt')}
       </section>
       <section><h3>Aufnahme</h3>
@@ -342,31 +344,40 @@ export function openCameraEditor(id, preset = null) {
 }
 
 // ---------------------------------------------------------------- Zonen-Editor
+const LINE_COLOR = '#50dcff';
+const DIR_LABEL = { both: 'Beide Richtungen', forward: 'Nur in Pfeilrichtung', backward: 'Nur gegen Pfeilrichtung' };
 function zoneEditor(root, cam, imgUrl) {
   root.innerHTML = `
     <div class="ze-side">
       <div class="ze-list"></div>
-      <div class="ze-add"><button class="btn small" data-add="zone">${H.ICON.plus} Zone</button><button class="btn small" data-add="mask">${H.ICON.plus} Maske</button></div>
+      <div class="ze-add"><button class="btn small" data-add="zone">${H.ICON.plus} Zone</button><button class="btn small" data-add="line">${H.ICON.plus} Linie</button><button class="btn small" data-add="mask">${H.ICON.plus} Maske</button></div>
     </div>
     <div class="ze-stage"><img alt=""><canvas></canvas><div class="ze-empty">Bild erscheint nach „Testen“ des Streams</div></div>`;
   const img = H.$('img', root), cv = H.$('canvas', root), ctx = cv.getContext('2d'), list = H.$('.ze-list', root);
   const empty = H.$('.ze-empty', root);
-  // Arbeitsliste: Zonen (Name, Punkte, Objekte) und Masken
+  // Arbeitsliste: Zonen (Name, Punkte, Objekte, Verweildauer), Linien (2 Punkte, Richtung) und Masken
   const items = [
-    ...Object.entries(cam.zones || {}).map(([name, z]) => ({ kind: 'zone', name, points: z.points.map((p) => [...p]), objects: [...(z.objects || [])] })),
+    ...Object.entries(cam.zones || {}).map(([name, z]) => ({ kind: 'zone', name, points: z.points.map((p) => [...p]), objects: [...(z.objects || [])], loiter: z.loiter_seconds || 0 })),
+    ...Object.entries(cam.lines || {}).map(([name, l]) => ({ kind: 'line', name, points: l.points.map((p) => [...p]), objects: [...(l.objects || [])], direction: l.direction || 'both' })),
     ...(cam.masks || []).map((m) => ({ kind: 'mask', points: m.map((p) => [...p]) })),
   ];
   let sel = items.length ? 0 : -1, drag = null;
   const commit = () => {
-    cam.zones = {}; cam.masks = [];
+    cam.zones = {}; cam.masks = []; cam.lines = {};
     items.forEach((it) => {
-      if (it.points.length < 3) return;
       const pts = it.points.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
-      if (it.kind === 'zone') cam.zones[slug(it.name) || `zone_${Object.keys(cam.zones).length + 1}`] = { points: pts, objects: it.objects };
+      if (it.kind === 'line') { if (pts.length === 2) cam.lines[slug(it.name) || `linie_${Object.keys(cam.lines).length + 1}`] = { points: pts, direction: it.direction, objects: it.objects }; return; }
+      if (pts.length < 3) return;
+      if (it.kind === 'zone') cam.zones[slug(it.name) || `zone_${Object.keys(cam.zones).length + 1}`] = { points: pts, objects: it.objects, loiter_seconds: Number(it.loiter) || 0 };
       else cam.masks.push(pts);
     });
   };
-  const color = (i) => items[i].kind === 'mask' ? '#9aa3b8' : ZONE_COLORS[items.slice(0, i).filter((x) => x.kind === 'zone').length % ZONE_COLORS.length];
+  const color = (i) => items[i].kind === 'mask' ? '#9aa3b8' : items[i].kind === 'line' ? LINE_COLOR : ZONE_COLORS[items.slice(0, i).filter((x) => x.kind === 'zone').length % ZONE_COLORS.length];
+  const arrow = (x1, y1, x2, y2, c) => {
+    const a = Math.atan2(y2 - y1, x2 - x1);
+    ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x2, y2); ctx.lineTo(x2 - 9 * Math.cos(a - 0.5), y2 - 9 * Math.sin(a - 0.5)); ctx.lineTo(x2 - 9 * Math.cos(a + 0.5), y2 - 9 * Math.sin(a + 0.5)); ctx.closePath(); ctx.fillStyle = c; ctx.fill();
+  };
   const draw = () => {
     const w = img.clientWidth, h = img.clientHeight;
     if (!w) return;
@@ -375,36 +386,59 @@ function zoneEditor(root, cam, imgUrl) {
     items.forEach((it, i) => {
       if (!it.points.length) return;
       const c = color(i);
-      ctx.beginPath(); it.points.forEach(([x, y], k) => (k ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
-      ctx.closePath();
-      ctx.fillStyle = it.kind === 'mask' ? 'rgba(10,14,26,.6)' : c + '33'; ctx.fill();
-      ctx.lineWidth = i === sel ? 2.5 : 1.5; ctx.strokeStyle = c; ctx.setLineDash(it.kind === 'mask' ? [6, 4] : []); ctx.stroke(); ctx.setLineDash([]);
+      if (it.kind === 'line') {
+        const [[ax, ay], [bx, by] = it.points[0]] = it.points;
+        ctx.beginPath(); ctx.moveTo(ax * w, ay * h); ctx.lineTo(bx * w, by * h); ctx.lineWidth = i === sel ? 3.5 : 2.5; ctx.strokeStyle = c; ctx.stroke();
+        if (it.points.length === 2) {
+          // Pfeil = A→B im Uhrzeigersinn gedreht (wie im Server)
+          const mx = (ax + bx) / 2 * w, my = (ay + by) / 2 * h, dx = (bx - ax) * w, dy = (by - ay) * h, n = Math.hypot(dx, dy) || 1;
+          const nx = -dy / n * 26, ny = dx / n * 26;
+          if (it.direction !== 'backward') arrow(mx, my, mx + nx, my + ny, c);
+          if (it.direction !== 'forward') arrow(mx, my, mx - nx, my - ny, c);
+          ctx.font = '600 12px Inter, sans-serif'; ctx.fillStyle = c; ctx.fillText('A', ax * w - 14, ay * h - 6); ctx.fillText('B', bx * w + 6, by * h - 6);
+        }
+        ctx.font = '600 13px Inter, sans-serif'; ctx.fillStyle = c; ctx.fillText(it.name, ax * w + 8, ay * h + 18);
+      } else {
+        ctx.beginPath(); it.points.forEach(([x, y], k) => (k ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
+        ctx.closePath();
+        ctx.fillStyle = it.kind === 'mask' ? 'rgba(10,14,26,.6)' : c + '33'; ctx.fill();
+        ctx.lineWidth = i === sel ? 2.5 : 1.5; ctx.strokeStyle = c; ctx.setLineDash(it.kind === 'mask' ? [6, 4] : []); ctx.stroke(); ctx.setLineDash([]);
+        if (it.kind === 'zone' && it.points.length) { ctx.font = '600 13px Inter, sans-serif'; ctx.fillStyle = c; ctx.fillText(it.name, it.points[0][0] * w + 8, it.points[0][1] * h + 18); }
+      }
       if (i === sel) it.points.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x * w, y * h, 6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = c; ctx.stroke(); });
-      if (it.kind === 'zone' && it.points.length) { ctx.font = '600 13px Inter, sans-serif'; ctx.fillStyle = c; ctx.fillText(it.name, it.points[0][0] * w + 8, it.points[0][1] * h + 18); }
     });
   };
+  const objChips = (it) => `<div class="ze-objs"><span class="muted">Objekte (leer = alle):</span><div class="chips">${['person', 'car', 'truck', 'motorcycle', 'bicycle', 'dog', 'cat', 'bird'].map((l) => `<span class="chip ${it.objects.includes(l) ? 'on' : ''}" data-l="${l}">${LABEL_DE[l]}</span>`).join('')}</div></div>`;
   const renderList = () => {
     list.innerHTML = items.length ? items.map((it, i) => `
       <div class="ze-item ${i === sel ? 'on' : ''}" data-i="${i}">
         <div class="ze-top"><i style="background:${color(i)}"></i>
-          ${it.kind === 'zone' ? `<input type="text" value="${H.esc(it.name)}" data-name>` : '<span>Maske</span>'}
-          <span class="muted">${it.points.length} Pkt.</span>
+          ${it.kind !== 'mask' ? `<input type="text" value="${H.esc(it.name)}" data-name>` : '<span>Maske</span>'}
+          <span class="muted">${it.kind === 'line' ? `${it.points.length}/2` : it.points.length} Pkt.</span>
           <button class="btn icon small" data-clear title="Punkte löschen">↺</button><button class="btn icon small danger" data-del title="Entfernen">${H.ICON.trash}</button></div>
-        ${it.kind === 'zone' && i === sel ? `<div class="ze-objs"><span class="muted">Objekte (leer = alle):</span><div class="chips">${['person', 'car', 'truck', 'motorcycle', 'bicycle', 'dog', 'cat', 'bird'].map((l) => `<span class="chip ${it.objects.includes(l) ? 'on' : ''}" data-l="${l}">${LABEL_DE[l]}</span>`).join('')}</div></div>` : ''}
+        ${it.kind === 'zone' && i === sel ? `${objChips(it)}
+          <label class="ze-opt"><span class="muted">Verweilen melden nach</span><input type="number" min="0" max="3600" step="5" value="${it.loiter || ''}" placeholder="aus" data-loiter><span class="muted">s</span></label>` : ''}
+        ${it.kind === 'line' && i === sel ? `<div class="muted ze-hint">Zwei Punkte setzen (A, dann B). Gemeldet wird, wenn ein Objekt die Linie überquert.</div>
+          <label class="ze-opt"><select data-dir>${Object.entries(DIR_LABEL).map(([v, l]) => `<option value="${v}" ${it.direction === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+          ${objChips(it)}` : ''}
       </div>`).join('') : '<div class="muted">Noch keine Zonen – die ganze Kamera wird überwacht.</div>';
     H.$$('.ze-item', list).forEach((el) => {
       const i = +el.dataset.i, it = items[i];
-      el.onclick = (e) => { if (e.target.closest('input,button,.chip')) return; sel = i; renderList(); draw(); };
-      const n = H.$('[data-name]', el); if (n) { n.onfocus = () => { if (sel !== i) { sel = i; draw(); } }; n.oninput = () => { it.name = n.value; draw(); }; n.onblur = () => { it.name = slug(it.name) || 'zone'; n.value = it.name; commit(); draw(); }; }
+      el.onclick = (e) => { if (e.target.closest('input,button,select,.chip')) return; sel = i; renderList(); draw(); };
+      const n = H.$('[data-name]', el); if (n) { n.onfocus = () => { if (sel !== i) { sel = i; draw(); } }; n.oninput = () => { it.name = n.value; draw(); }; n.onblur = () => { it.name = slug(it.name) || it.kind; n.value = it.name; commit(); draw(); }; }
       H.$('[data-del]', el).onclick = () => { items.splice(i, 1); sel = Math.min(sel, items.length - 1); commit(); renderList(); draw(); };
       H.$('[data-clear]', el).onclick = () => { it.points = []; commit(); renderList(); draw(); };
-      if (it.kind === 'zone') bindChips(el, it.objects, commit);
+      const lo = H.$('[data-loiter]', el); if (lo) lo.oninput = () => { it.loiter = Math.max(0, Number(lo.value) || 0); commit(); };
+      const dr = H.$('[data-dir]', el); if (dr) dr.onchange = () => { it.direction = dr.value; commit(); draw(); };
+      if (it.kind !== 'mask') bindChips(el, it.objects, commit);
     });
   };
   H.$$('[data-add]', root).forEach((b) => (b.onclick = () => {
     const kind = b.dataset.add;
-    const n = items.filter((x) => x.kind === 'zone').length + 1;
-    items.push(kind === 'zone' ? { kind, name: n === 1 ? 'zone' : `zone_${n}`, points: [], objects: [] } : { kind, points: [] });
+    const n = items.filter((x) => x.kind === kind).length + 1;
+    if (kind === 'zone') items.push({ kind, name: n === 1 ? 'zone' : `zone_${n}`, points: [], objects: [], loiter: 0 });
+    else if (kind === 'line') items.push({ kind, name: n === 1 ? 'linie' : `linie_${n}`, points: [], objects: [], direction: 'both' });
+    else items.push({ kind, points: [] });
     sel = items.length - 1; renderList(); draw();
   }));
   const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
@@ -413,10 +447,14 @@ function zoneEditor(root, cam, imgUrl) {
     return items[sel].points.findIndex(([x, y]) => Math.hypot((x - p[0]) * r.width, (y - p[1]) * r.height) < 11);
   };
   cv.onpointerdown = (e) => {
-    if (sel < 0) { H.toast('Zuerst links „+ Zone“ oder „+ Maske“ wählen'); return; }
+    if (sel < 0) { H.toast('Zuerst links „+ Zone“, „+ Linie“ oder „+ Maske“ wählen'); return; }
     const p = pos(e); const k = near(p);
     if (k >= 0) { drag = k; cv.setPointerCapture(e.pointerId); return; }
-    const pts = items[sel].points;
+    const it = items[sel], pts = it.points;
+    if (it.kind === 'line') {
+      if (pts.length >= 2) { H.toast('Linie hat schon zwei Punkte – Punkte ziehen oder ↺ zum Neusetzen'); return; }
+      pts.push(p); drag = pts.length - 1; cv.setPointerCapture(e.pointerId); commit(); renderList(); draw(); return;
+    }
     // Punkt in die nächstgelegene Kante einfügen (ab 3 Punkten), sonst anhängen
     let at = pts.length;
     if (pts.length >= 3) {
@@ -498,6 +536,9 @@ function tabDetect(el) {
       ${row('Nur bewegte Objekte', toggle('objects.require_movement'), 'Ereignis erst, wenn sich das Objekt bewegt hat – verhindert Fehlalarme durch Türknäufe, Jacken, Statuen, Poster')}
       ${row('Stillstand nach', range('objects.stationary_seconds', 10, 300, 5, 's'), 'z. B. geparktes Auto – danach endet das Ereignis')}
     </div>
+    <div class="card form"><h3>Freitextsuche</h3>
+      ${row('Suche nach Bildinhalt', toggle('search.enabled'), S.meta.models.search ? 'z. B. „roter Transporter“, „Person mit Rucksack“ – jedes Ereignisbild wird dafür einmal von der KI beschrieben (GPU)' : 'Such-Modelle fehlen im Image')}
+    </div>
     <div class="card form"><h3>Welche Objekte erkennen?</h3><div id="d-objs"></div></div>
     <div class="card form"><h3>Feinabstimmung pro Objekt</h3><p class="muted" style="margin-top:0">Höhere Sicherheit = weniger Fehlalarme. Mindestgröße in Pixeln (Breite × Höhe im Erkennungsbild) filtert z. B. weit entfernte Autos.</p><div id="d-filters"></div></div>`;
   bind(el, { cfg: c }, onChange);
@@ -521,6 +562,62 @@ function tabDetect(el) {
     }));
   };
   renderObjs(); renderFilters();
+}
+
+// ---------------------------------------------------------------- Alarm & Kennzeichen
+const DAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+function tabAlarm(el) {
+  const c = S.cfg;
+  c.alarm.schedule ||= [];
+  c.plates.known ||= [];
+  const plateCams = Object.values(c.cameras).filter((x) => x.plates).map((x) => x.name);
+  el.innerHTML = `
+    <div class="card form"><h3>Scharf / unscharf</h3>
+      <p class="muted" style="margin-top:0">Push-Meldungen mit „nur wenn scharf“ (Standard) kommen nur, wenn CamSpire scharf ist. Erkennung, Aufnahme und Home Assistant laufen immer weiter.
+        Schalten geht auch oben über das Schild-Symbol, in der App oder in Home Assistant (<code>switch.camspire_nvr_scharf</code>).</p>
+      ${row('Modus', seg('alarm.mode', [['always', 'Immer scharf'], ['manual', 'Per Schalter'], ['schedule', 'Nach Zeitplan']]))}
+      <div id="a-manual">${row('Zustand', toggle('alarm.armed'), 'scharf = an')}</div>
+      <div id="a-sched">${row('Zeitplan', '<div id="a-rows" style="width:100%"></div>', 'in diesen Zeitfenstern ist CamSpire scharf')}</div>
+    </div>
+    <div class="card form"><h3>Bekannte Kennzeichen</h3>
+      <p class="muted" style="margin-top:0">${plateCams.length ? `Kennzeichenerkennung aktiv bei: ${plateCams.map(H.esc).join(', ')}.` : 'Noch bei keiner Kamera aktiv – im Kamera-Editor „Kennzeichenerkennung“ einschalten.'}
+        Bekannte Fahrzeuge erscheinen mit Namen („Papa ist da“); in den Push-Einstellungen lassen sich „nur unbekannte“ oder „nur bekannte“ Fahrzeuge wählen.
+        Am besten funktioniert es mit einer Kamera, die die Einfahrt nah und frontal sieht.</p>
+      <div id="p-list"></div>
+      <div class="row-actions" style="margin-top:10px"><button class="btn small" id="p-add">${H.ICON.plus} Kennzeichen</button></div>
+      ${row('Mindest-Sicherheit', range('plates.min_score', 0.3, 0.95, 0.01, 'pct'), 'niedriger = liest mehr, aber auch mehr Fehllesungen')}
+    </div>`;
+  bind(el, { cfg: c }, (p) => { onChange(); if (p === 'alarm.mode') vis(); });
+  const vis = () => { H.$('#a-manual', el).hidden = c.alarm.mode !== 'manual'; H.$('#a-sched', el).hidden = c.alarm.mode !== 'schedule'; };
+  const renderRows = () => {
+    const box = H.$('#a-rows', el);
+    box.innerHTML = `${c.alarm.schedule.map((r, i) => `<div class="sched-row" data-i="${i}">
+        <div class="chips">${DAYS.map((d, k) => `<span class="chip ${r.days.includes(k) ? 'on' : ''}" data-d="${k}">${d}</span>`).join('')}</div>
+        <span><input type="time" value="${r.start}" data-k="start"> bis <input type="time" value="${r.end}" data-k="end"></span>
+        <button class="btn icon small danger" data-del>${H.ICON.trash}</button></div>`).join('')}
+      <button class="btn small" id="a-add">${H.ICON.plus} Zeitfenster</button>`;
+    H.$$('.sched-row', box).forEach((rowEl) => {
+      const r = c.alarm.schedule[+rowEl.dataset.i];
+      H.$$('[data-d]', rowEl).forEach((ch) => (ch.onclick = () => { const d = +ch.dataset.d; r.days = r.days.includes(d) ? r.days.filter((x) => x !== d) : [...r.days, d].sort(); ch.classList.toggle('on'); onChange(); }));
+      H.$$('input[type=time]', rowEl).forEach((t) => (t.onchange = () => { r[t.dataset.k] = t.value || '00:00'; onChange(); }));
+      H.$('[data-del]', rowEl).onclick = () => { c.alarm.schedule.splice(+rowEl.dataset.i, 1); renderRows(); onChange(); };
+    });
+    H.$('#a-add', box).onclick = () => { c.alarm.schedule.push({ days: [0, 1, 2, 3, 4], start: '08:00', end: '17:00' }); renderRows(); onChange(); };
+  };
+  const renderPlates = () => {
+    const box = H.$('#p-list', el);
+    box.innerHTML = c.plates.known.length ? `<div class="list">${c.plates.known.map((k, i) => `<div class="li plate-row" data-i="${i}">
+        <input type="text" value="${H.esc(k.plate)}" placeholder="BN-AB 123" data-k="plate" class="plate-in" autocapitalize="characters" spellcheck="false">
+        <input type="text" value="${H.esc(k.name)}" placeholder="Name (z. B. Papa)" data-k="name">
+        <button class="btn icon small danger" data-del>${H.ICON.trash}</button></div>`).join('')}</div>` : '<span class="muted">Noch keine bekannten Kennzeichen</span>';
+    H.$$('.plate-row', box).forEach((r) => {
+      const k = c.plates.known[+r.dataset.i];
+      H.$$('input', r).forEach((inp) => (inp.oninput = () => { k[inp.dataset.k] = inp.dataset.k === 'plate' ? inp.value.toUpperCase() : inp.value; onChange(); }));
+      H.$('[data-del]', r).onclick = () => { c.plates.known.splice(+r.dataset.i, 1); renderPlates(); onChange(); };
+    });
+  };
+  H.$('#p-add', el).onclick = () => { c.plates.known.push({ plate: '', name: '' }); renderPlates(); onChange(); H.$$('.plate-in', el).pop()?.focus(); };
+  vis(); renderRows(); renderPlates();
 }
 
 // ---------------------------------------------------------------- Gesichter

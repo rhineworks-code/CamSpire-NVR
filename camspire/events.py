@@ -12,6 +12,7 @@ import numpy as np
 
 from .config import GROUP_NAMES, Config, Paths
 from .db import Database
+from .plates import match_known
 from .tracker import Track
 
 log = logging.getLogger("camspire.events")
@@ -30,6 +31,9 @@ class ActiveEvent:
         self.zones: set[str] = set()
         self.last_pub = 0.0
         self.sub_label: str | None = None
+        self.lines: set[str] = set()
+        self.alerts: list[dict] = []
+        self.plate: str | None = None
 
     def payload(self, end_ts: float | None = None) -> dict[str, Any]:
         t = self.track
@@ -38,7 +42,9 @@ class ActiveEvent:
                 "score": round(t.score, 3), "box": [round(v, 1) for v in self.best_box],
                 "zones": sorted(self.zones), "current_zones": sorted(t.current_zones),
                 "stationary": t.stationary, "sub_label": self.sub_label,
-                "sub_score": round(t.face.score, 3) if (t.face and t.face.person_id) else None}
+                "sub_score": round(t.face.score, 3) if (t.face and t.face.person_id) else
+                (round(t.plate_score, 3) if self.plate and t.plate_name else None),
+                "lines": sorted(self.lines), "alerts": self.alerts, "plate": self.plate}
 
 
 class EventManager:
@@ -48,6 +54,8 @@ class EventManager:
         self.active: dict[str, ActiveEvent] = {}
         self.lock = threading.RLock()
         self.counts: dict[str, dict[str, int]] = {}
+        self.push = None
+        self.search = None
 
     # ------------------------------------------------------------------ pro Frame
     def process(self, cam: str, tracks: list[Track], ended: list[Track], frame: np.ndarray, ts: float) -> None:
@@ -70,11 +78,12 @@ class EventManager:
                     self._end(self.active[t.event_id], t.last_ts)
         self._publish_counts(cam, tracks)
 
-    def _start(self, cam: str, t: Track, frame: np.ndarray, ts: float) -> None:
+    def _start(self, cam: str, t: Track, frame: np.ndarray, ts: float, notify: bool = True) -> None:
         eid = f"{int(ts)}-{uuid.uuid4().hex[:6]}"
         t.event_id = eid
         ev = ActiveEvent(eid, cam, t)
         ev.zones |= t.current_zones
+        self._plate(ev)
         self.active[eid] = ev
         self._snapshot(ev, frame, force=True)
         if cam in self.recorders:
@@ -86,8 +95,10 @@ class EventManager:
         if self.mqtt:
             self.mqtt.event("new", p)
             self.mqtt.snapshot(cam, t.group, ev.best_frame, ev.best_box)
-        if getattr(self, "push", None):
+        if self.push and notify:
             self.push.event(p)
+        for n in sorted(t.lines):
+            self._add_alert(ev, "line", n, ts)
 
     def _update(self, ev: ActiveEvent, frame: np.ndarray, ts: float) -> None:
         t = ev.track
@@ -98,6 +109,10 @@ class EventManager:
             ev.zones |= new_z
             changed = True
         if self._snapshot(ev, frame):
+            changed = True
+        for n in sorted(t.lines - ev.lines):
+            self._add_alert(ev, "line", n, ts)
+        if self._plate(ev):
             changed = True
         name = t.face.name if (t.face and t.face.person_id) else None
         if name and name != ev.sub_label:
@@ -129,11 +144,53 @@ class EventManager:
                 log.exception("Gesicht abschließen")
             t.face = None
         self.db.upsert_event(p)
+        if self.search:
+            self.search.submit(p)
         if ev.camera in self.recorders:
             self.recorders[ev.camera].event_ended(ev.id, end_ts)
         self.hub.publish({"type": "event", "action": "end", "event": p})
         if self.mqtt:
             self.mqtt.event("end", p)
+
+    # ------------------------------------------------------------------ Kennzeichen / Alarme
+    def _plate(self, ev: ActiveEvent) -> bool:
+        t = ev.track
+        if not t.plate or t.plate == ev.plate:
+            return False
+        ev.plate = t.plate
+        t.plate_name = match_known(t.plate, self.cfg.plates.known)
+        if t.plate_name:
+            ev.sub_label = t.plate_name
+        log.info("[%s] Kennzeichen %s%s (%.2f)", ev.camera, t.plate, f" = {t.plate_name}" if t.plate_name else "", t.plate_score)
+        if self.mqtt:
+            self.mqtt.plate(ev.camera, t.plate, t.plate_name, t.plate_score, ev.id)
+        return True
+
+    def alert(self, cam: str, t: Track, kind: str, name: str, frame: np.ndarray, ts: float, seconds: int = 0) -> None:
+        """Besonderes Vorkommnis (Verweilen in einer Zone) – startet bei Bedarf ein Ereignis."""
+        with self.lock:
+            ev = self.active.get(t.event_id) if t.event_id else None
+            if ev is None:
+                self._start(cam, t, frame, ts, notify=False)
+                ev = self.active[t.event_id]
+            self._add_alert(ev, kind, name, ts, seconds)
+
+    def _add_alert(self, ev: ActiveEvent, kind: str, name: str, ts: float, seconds: int = 0) -> None:
+        a = {"kind": kind, "name": name, "ts": round(ts, 1)}
+        if seconds:
+            a["seconds"] = seconds
+        if kind == "line":
+            if name in ev.lines:
+                return
+            ev.lines.add(name)
+        ev.alerts.append(a)
+        p = ev.payload()
+        self.db.upsert_event(p)
+        self.hub.publish({"type": "event", "action": "update", "event": p})
+        if self.mqtt:
+            self.mqtt.alert(ev.camera, a, p)
+        if self.push:
+            self.push.alert(p, a)
 
     # ------------------------------------------------------------------ Snapshots
     def _snapshot(self, ev: ActiveEvent, frame: np.ndarray, force: bool = False) -> bool:

@@ -61,10 +61,11 @@ PERMS: dict[str, str] = {
     "events_manage": "Ereignisse löschen & Gesichter korrigieren",
     "faces": "Gesichter verwalten (Personen anlegen, benennen)",
     "detect_toggle": "Erkennung ein-/ausschalten",
+    "arm": "Scharf/unscharf schalten",
     "system": "Systemseite ansehen",
     "settings": "Einstellungen ändern (Kameras, Speicher, MQTT …)",
 }
-DEFAULT_PERMS = ["live", "history", "events", "download"]
+DEFAULT_PERMS = ["live", "history", "events", "download", "arm"]
 SESSION_DAYS = 30
 SHORT_SESSION_H = 12
 

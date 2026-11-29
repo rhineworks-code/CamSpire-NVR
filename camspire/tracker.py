@@ -44,6 +44,16 @@ class Track:
     moved: bool = False
     face: Any = None              # FaceState (gesetzt vom Gesichts-Modul)
     last_face_ts: float = 0.0
+    prev_pt: tuple[float, float] | None = None       # Fußpunkt beim letzten Bild (für Linien)
+    lines: set[str] = field(default_factory=set)     # überquerte Linien
+    zone_enter: dict[str, float] = field(default_factory=dict)
+    loitered: set[str] = field(default_factory=set)  # Zonen, für die schon gemeldet wurde
+    plate: str | None = None
+    plate_name: str | None = None     # Name eines bekannten Kennzeichens
+    plate_score: float = 0.0
+    plate_reads: list = field(default_factory=list)
+    plate_tries: int = 0
+    last_plate_ts: float = 0.0
 
     @property
     def group(self) -> str:

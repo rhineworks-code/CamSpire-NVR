@@ -76,7 +76,7 @@ def create_app(ctx) -> FastAPI:
     # ------------------------------------------------------------------ Anmeldung & Rechte
     auth = ctx.auth
     PUBLIC = ("/api/health", "/api/auth/", "/static/", "/manifest.webmanifest", "/sw.js", "/favicon.ico",
-              "/api/push/image/", "/.well-known/")
+              "/api/push/image/", "/api/push/mute/", "/.well-known/")
     import re as _re
     R_CAM = _re.compile(r"^/api/cameras/([a-z0-9_]+)/")
     R_EVENT = _re.compile(r"^/api/events/([^/]+)(/.*)?$")
@@ -111,6 +111,10 @@ def create_app(ctx) -> FastAPI:
             return None, None, True
         if path.startswith(("/api/settings", "/api/storage")):
             return ["settings"], None, False
+        if path.startswith("/api/alarm"):
+            return (None if method == "GET" else ["arm"]), None, False
+        if path.startswith("/api/search"):
+            return ["events"], None, False
         if path.startswith("/api/faces"):
             return (["events", "faces"] if method == "GET" else ["faces"]), None, False
         if path.endswith(("/clip.mp4", "/export.mp4")) or path.startswith("/api/clips/"):
@@ -196,6 +200,7 @@ def create_app(ctx) -> FastAPI:
         return {"id": cid, "name": cam.name, "has_sub": bool(cam.sub), "faces": cam.faces and bool(ctx.faces),
                 "record": mode != "off", "record_mode": mode,
                 "zones": {n: z.points for n, z in cam.zones.items()},
+                "lines": list(cam.lines), "plates": cam.plates and bool(ctx.plates),
                 "live_stream": f"{cid}_sub" if cam.sub else cid, "main_stream": cid,
                 # H.264-Varianten (Umwandlung auf der GPU), falls der Browser H.265 nicht kann
                 "live_stream_h264": (f"{cid}_sub_h264" if cam.sub else f"{cid}_h264") if tc != "off" else None,
@@ -329,7 +334,7 @@ def create_app(ctx) -> FastAPI:
     @app.get("/api/events")
     def events(request: Request, camera: str | None = None, grp: str | None = None, label: str | None = None,
                person: str | None = None, before: float | None = None, after: float | None = None,
-               limit: int = 60):
+               plate: str | None = None, limit: int = 60):
         sql, args = "SELECT * FROM events WHERE 1=1", []
         cs, ca = _cam_sql(request)
         sql += cs
@@ -346,6 +351,11 @@ def create_app(ctx) -> FastAPI:
         elif person:
             sql += " AND sub_label=?"
             args.append(person)
+        if plate == "__any__":
+            sql += " AND plate IS NOT NULL"
+        elif plate:
+            sql += " AND plate LIKE ?"
+            args.append("%" + "".join(c for c in plate.upper() if c.isalnum()) + "%")
         if before:
             sql += " AND start_ts<?"
             args.append(before)
@@ -355,6 +365,56 @@ def create_app(ctx) -> FastAPI:
         sql += " ORDER BY start_ts DESC LIMIT ?"
         args.append(max(1, min(limit, 500)))
         return [_event_out(e) for e in db.query(sql, args)]
+
+    @app.get("/api/search")
+    async def search(request: Request, q: str = "", camera: str | None = None, grp: str | None = None,
+                     limit: int = 60):
+        """Freitextsuche: Bildinhalt (KI) + Namen + Kennzeichen."""
+        q = q.strip()
+        if not q:
+            return {"results": [], "enabled": bool(ctx.search)}
+        limit = max(1, min(limit, 200))
+        cams = allowed_cams(request)
+        out: dict[str, float] = {}
+        # Text-Treffer: erkannte Person / bekanntes Kennzeichen / Kennzeichen-Text
+        norm = "".join(c for c in q.upper() if c.isalnum())
+        txt = db.query("SELECT id FROM events WHERE sub_label LIKE ? COLLATE NOCASE" + (" OR plate LIKE ?" if len(norm) >= 3 else "")
+                       + " ORDER BY start_ts DESC LIMIT 200", (f"%{q}%", f"%{norm}%") if len(norm) >= 3 else (f"%{q}%",))
+        for r in txt:
+            out[r["id"]] = 1.0
+        if ctx.search:
+            hits = await asyncio.to_thread(ctx.search.search, q, None, limit)
+            for eid, sc in hits:
+                out.setdefault(eid, sc)
+        if not out:
+            return {"results": [], "enabled": bool(ctx.search)}
+        ids = list(out)
+        rows = []
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            rows += db.query(f"SELECT * FROM events WHERE id IN ({','.join('?' * len(chunk))})", chunk)
+        res = []
+        for e in rows:
+            if cams is not None and e["camera"] not in cams:
+                continue
+            if camera and e["camera"] not in camera.split(","):
+                continue
+            if grp and e["grp"] not in grp.split(","):
+                continue
+            e = _event_out(e)
+            e["match"] = round(out[e["id"]], 3)
+            res.append(e)
+        res.sort(key=lambda e: (-e["match"], -e["start_ts"]))
+        return {"results": res[:limit], "enabled": bool(ctx.search)}
+
+    @app.get("/api/alarm")
+    def alarm_get():
+        return ctx.alarm.state() if ctx.alarm else {"armed": True, "mode": "always"}
+
+    @app.put("/api/alarm")
+    async def alarm_put(request: Request):
+        body = await request.json()
+        return await asyncio.to_thread(ctx.alarm.set, bool(body.get("armed")))
 
     @app.get("/api/events/summary")
     def events_summary(request: Request, days: int = 7):
@@ -607,7 +667,9 @@ def create_app(ctx) -> FastAPI:
                 "first_run": not paths.config.exists() or not ctx.cfg.cameras,
                 "config_path": str(paths.config),
                 "models": {"yolo": (paths.models / "yolo.onnx").exists(),
-                           "faces": (paths.models / "face_det.onnx").exists()},
+                           "faces": (paths.models / "face_det.onnx").exists(),
+                           "plates": (paths.models / "plate_det.onnx").exists(),
+                           "search": (paths.models / "clip_vision.onnx").exists()},
                 "go2rtc": ctx.go2rtc.available,
                 "storage": ctx.storage.status(),
             },

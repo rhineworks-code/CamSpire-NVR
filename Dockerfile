@@ -20,7 +20,16 @@ RUN curl -fsSL -o buffalo_l.zip https://github.com/deepinsight/insightface/relea
  && unzip -q buffalo_l.zip -d buffalo \
  && find buffalo -name det_10g.onnx -exec mv {} face_det.onnx \; \
  && find buffalo -name w600k_r50.onnx -exec mv {} face_rec.onnx \; \
- && rm -rf buffalo buffalo_l.zip && ls -la
+ && rm -rf buffalo buffalo_l.zip
+# Kennzeichen: Detektor (open-image-models) + Texterkennung Europa (fast-plate-ocr)
+RUN curl -fsSL -o plate_det.onnx https://github.com/ankandrew/open-image-models/releases/download/assets/yolo-v9-t-384-license-plates-end2end.onnx \
+ && curl -fsSL -o plate_ocr.onnx https://github.com/ankandrew/cnn-ocr-lp/releases/download/arg-plates/european_mobile_vit_v2_ocr.onnx
+# Freitextsuche: CLIP-Bild-Encoder + mehrsprachiger Text-Encoder (Deutsch) -> ONNX
+COPY tools/export_clip.py /tmp/export_clip.py
+RUN pip install --no-cache-dir "transformers>=4.44,<5" "sentence-transformers>=3,<6" onnxruntime \
+ && python /tmp/export_clip.py /models \
+ && mv /models/clip_tok/tokenizer.json /models/clip_tokenizer.json \
+ && rm -rf /models/clip_tok /models/clip_text_fp32* /root/.cache && ls -la
 
 # ---------- Stage 2: Laufzeit-Image ----------------------------------------
 FROM python:3.12-slim

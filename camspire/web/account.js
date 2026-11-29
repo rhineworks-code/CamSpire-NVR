@@ -240,6 +240,7 @@ async function renderPush(box) {
   H.$('#p-test', box).onclick = async () => { const r = await H.api('/api/push/test', { method: 'POST', json: { id: mine.id } }); H.toast(`<span class="${r.ok ? '' : 'bad'}">${H.esc(r.message)}</span>`); renderPush(box); };
   H.$('#p-off', box).onclick = async () => { await H.api(`/api/push/subs/${mine.id}`, { method: 'DELETE' }); try { await sub.unsubscribe(); } catch {} renderPush(box); };
   const p = mine.prefs;
+  const zoneOpts = cams.flatMap((c) => [...Object.keys(c.zones || {}), ...(c.lines || [])].map((z) => [`${c.id}:${z}`, `${c.name} · ${z}`]));
   const save = async () => { await H.api(`/api/push/subs/${mine.id}`, { method: 'PATCH', json: { prefs: p } }); };
   const pp = H.$('#pp', box);
   const render = () => {
@@ -252,9 +253,19 @@ async function renderPush(box) {
         ${Object.entries(GROUP_DE).map(([g, l]) => `<span class="chip ${p.groups.includes(g) ? 'on' : ''}" data-g="${g}">${l}</span>`).join('')}</div></div></div>
       <div class="f-row"><div class="f-label">Gesichter<small>bei Personen</small></div><div class="f-ctl"><div class="seg">
         ${[['all', 'Alle Personen'], ['unknown', 'Nur Unbekannte'], ['known', 'Nur Bekannte']].map(([v, l]) => `<button data-f="${v}" class="${p.faces === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
+      <div class="f-row"><div class="f-label">Kennzeichen<small>bei Fahrzeugen</small></div><div class="f-ctl"><div class="seg">
+        ${[['all', 'Alle Fahrzeuge'], ['unknown', 'Nur Unbekannte'], ['known', 'Nur Bekannte']].map(([v, l]) => `<button data-pl="${v}" class="${(p.plates || 'all') === v ? 'on' : ''}">${l}</button>`).join('')}</div></div></div>
+      <div class="f-row"><div class="f-label">Nur wenn scharf<small>Schild-Symbol oben, Zeitplan oder Home Assistant</small></div><div class="f-ctl"><button class="switch ${p.armed_only ? 'on' : ''}" data-k="armed_only"></button></div></div>
+      ${zoneOpts.length ? `<div class="f-row"><div class="f-label">Nur in Zonen/Linien<small>nichts gewählt = überall</small></div><div class="f-ctl"><div class="chips">
+        ${zoneOpts.map(([k, l]) => `<span class="chip ${(p.zones || []).includes(k) ? 'on' : ''}" data-z="${H.esc(k)}">${H.esc(l)}</span>`).join('')}</div></div></div>` : ''}
+      <div class="f-row"><div class="f-label">Linie überquert / Verweilen<small>eigene Meldung, ersetzt die vorige</small></div><div class="f-ctl"><button class="switch ${p.alerts !== false ? 'on' : ''}" data-k="alerts"></button></div></div>
+      ${p.muted_until * 1000 > Date.now() ? `<div class="f-row"><div class="f-label">Stummgeschaltet</div><div class="f-ctl"><span class="muted">bis ${new Date(p.muted_until * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span> <button class="btn small" data-unmute>Aufheben</button></div></div>` : ''}
       <div class="f-row"><div class="f-label">Pause zwischen Meldungen<small>pro Kamera und Objektart</small></div><div class="f-ctl"><div class="range"><input type="range" min="0" max="900" step="15" value="${p.cooldown}" data-cd><output>${p.cooldown} s</output></div></div></div>
       <div class="f-row"><div class="f-label">Ruhezeit<small>keine Meldungen in diesem Zeitraum</small></div><div class="f-ctl"><input type="time" value="${p.quiet_from || ''}" data-q="quiet_from"> bis <input type="time" value="${p.quiet_to || ''}" data-q="quiet_to"></div></div>`;
-    H.$('[data-k="enabled"]', pp).onclick = () => { p.enabled = !p.enabled; save(); render(); };
+    H.$$('[data-k]', pp).forEach((b) => (b.onclick = () => { const k = b.dataset.k; p[k] = k === 'alerts' ? p[k] === false : !p[k]; save(); render(); }));
+    H.$$('[data-pl]', pp).forEach((b) => (b.onclick = () => { p.plates = b.dataset.pl; save(); render(); }));
+    H.$$('[data-z]', pp).forEach((c) => (c.onclick = () => { const z = c.dataset.z; let l = [...(p.zones || [])]; l = l.includes(z) ? l.filter((x) => x !== z) : [...l, z]; p.zones = l.length ? l : null; save(); render(); }));
+    const um = H.$('[data-unmute]', pp); if (um) um.onclick = () => { p.muted_until = 0; save(); render(); };
     H.$('[data-all]', pp).onclick = () => { p.cameras = null; save(); render(); };
     H.$$('[data-cam]', pp).forEach((c) => (c.onclick = () => {
       const id = c.dataset.cam; let l = p.cameras ? [...p.cameras] : [];
