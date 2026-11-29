@@ -129,6 +129,41 @@ class WebRtcCfg(BaseModel):
 class ZoneCfg(BaseModel):
     points: list[Point]
     objects: list[str] = Field(default_factory=list)   # leer = alle
+    loiter_seconds: int = 0       # > 0: Meldung, wenn ein Objekt so lange in der Zone bleibt (Herumlungern)
+
+
+class LineCfg(BaseModel):
+    """Virtuelle Linie (Stolperdraht). Pfeil = A→B um 90° im Uhrzeigersinn gedreht (Bildschirmkoordinaten)."""
+    points: list[Point]           # genau 2 Punkte A, B (normiert)
+    direction: Literal["both", "forward", "backward"] = "both"
+    objects: list[str] = Field(default_factory=list)   # leer = alle
+
+
+class ScheduleCfg(BaseModel):
+    days: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4, 5, 6])   # 0 = Montag
+    start: str = "22:00"
+    end: str = "06:00"
+
+
+class AlarmCfg(BaseModel):
+    """Scharf/unscharf: Push-Meldungen (die das wollen) kommen nur, wenn scharf geschaltet ist."""
+    mode: Literal["always", "manual", "schedule"] = "always"
+    armed: bool = True            # Zustand im Modus „manual“
+    schedule: list[ScheduleCfg] = Field(default_factory=lambda: [ScheduleCfg()])
+
+
+class KnownPlate(BaseModel):
+    plate: str
+    name: str = ""
+
+
+class PlatesCfg(BaseModel):
+    min_score: float = 0.6        # Mindest-Sicherheit der Texterkennung
+    known: list[KnownPlate] = Field(default_factory=list)
+
+
+class SearchCfg(BaseModel):
+    enabled: bool = True          # Freitextsuche (KI-Bildbeschreibung je Ereignis)
 
 
 class IgnoreCfg(BaseModel):
@@ -166,7 +201,9 @@ class CameraCfg(BaseModel):
     live_transcode: Literal["auto", "on", "off"] = "auto"   # H.265 -> H.264 fürs Live-Bild im Browser
     objects: list[str] | None = None
     zones: dict[str, ZoneCfg] = Field(default_factory=dict)
-    require_zone: bool = False      # True = Ereignisse nur innerhalb der Zonen
+    lines: dict[str, LineCfg] = Field(default_factory=dict)
+    require_zone: bool = False      # True = Ereignisse nur innerhalb der Zonen (oder beim Überqueren einer Linie)
+    plates: bool = False            # Kennzeichenerkennung bei Fahrzeugen
     masks: list[list[Point]] = Field(default_factory=list)
     ignore: list[IgnoreCfg] = Field(default_factory=list)
     motion: MotionCfg = Field(default_factory=MotionCfg)
@@ -194,6 +231,9 @@ class Config(BaseModel):
     snapshots: SnapshotCfg = Field(default_factory=SnapshotCfg)
     storage: StorageCfg = Field(default_factory=StorageCfg)
     webrtc: WebRtcCfg = Field(default_factory=WebRtcCfg)
+    alarm: AlarmCfg = Field(default_factory=AlarmCfg)
+    plates: PlatesCfg = Field(default_factory=PlatesCfg)
+    search: SearchCfg = Field(default_factory=SearchCfg)
     cameras: dict[str, CameraCfg] = Field(default_factory=dict)
     go2rtc: dict[str, Any] = Field(default_factory=dict)
 

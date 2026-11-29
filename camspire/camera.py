@@ -20,6 +20,23 @@ log = logging.getLogger("camspire.camera")
 COLORS = {"person": (80, 200, 255), "vehicle": (255, 170, 60), "animal": (120, 230, 120), "other": (200, 200, 200)}
 
 
+def _side(a, b, p) -> float:
+    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+
+def crossing(p0, p1, a, b) -> int:
+    """+1 = in Pfeilrichtung überquert, -1 = dagegen, 0 = nicht überquert.
+    Pfeil = A→B um 90° im Uhrzeigersinn gedreht (Bildschirm, y nach unten) – liegt auf der Seite mit _side > 0."""
+    s0, s1 = _side(a, b, p0), _side(a, b, p1)
+    if s0 == 0 or s1 == 0 or (s0 > 0) == (s1 > 0):
+        return 0
+    # schneidet die Bewegung die Linie innerhalb der Strecke A–B?
+    t0, t1 = _side(p0, p1, a), _side(p0, p1, b)
+    if (t0 > 0) == (t1 > 0):
+        return 0
+    return 1 if s1 > 0 else -1
+
+
 def probe_resolution(url: str) -> tuple[int, int] | None:
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-rtsp_transport", "tcp", "-timeout", "8000000",
@@ -44,6 +61,8 @@ class CameraWorker:
         self.tracker = Tracker(cfg.objects.min_hits, 5, cfg.objects.stationary_seconds)
         self.motion: MotionDetector | None = None
         self.zones_px: dict[str, np.ndarray] = {}
+        self.lines_px: dict[str, tuple] = {}
+        self.plates = None              # PlateReader (gesetzt vom Context)
         self.masks_px: list[np.ndarray] = []
         self.hwaccel = cam.hwaccel == "cuda"
         self.hw_failures = 0
@@ -92,6 +111,8 @@ class CameraWorker:
         self.motion = MotionDetector((H, W), self.cam.motion.threshold, self.cam.motion.min_area, self.cam.masks)
         self.zones_px = {n: np.array([[x * W, y * H] for x, y in z.points], np.float32)
                          for n, z in self.cam.zones.items()}
+        self.lines_px = {n: ((l.points[0][0] * W, l.points[0][1] * H), (l.points[1][0] * W, l.points[1][1] * H))
+                         for n, l in self.cam.lines.items() if len(l.points) == 2}
         self.masks_px = [np.array([[x * W, y * H] for x, y in m], np.float32) for m in self.cam.masks]
         log.info("[%s] Erkennung mit %dx%d @ %d fps (%s)", self.cam.id, W, H, self.cam.detect.fps,
                  "NVDEC" if self.hwaccel else "CPU-Dekodierung")
@@ -204,16 +225,47 @@ class CameraWorker:
             t.current_zones = {n for n, poly in self.zones_px.items()
                                if self._zone_ok(n, t.label) and cv2.pointPolygonTest(poly, (cx, by), False) >= 0}
             t.zones |= t.current_zones
+            if t.misses == 0:
+                self._lines(t, (cx, by))
+                self._loiter(t, ts, frame)
+            if self.plates and self.cam.plates and self.plates.wants(t, ts):
+                self.plates.submit(self, t, frame, ts)
             if (self.faces and self.cam.faces and t.label == "person" and t.confirmed
                     and not t.stationary and t.misses == 0):
                 self.faces.submit(t, frame, self.cam.id)
             # require_zone: Ereignis nur, wenn das Objekt mindestens einmal in einer Zone war
             # require_movement: unbewegte „Personen“ (Türknauf, Jacke am Haken, Statue) lösen nichts aus
-            t.eligible = ((not self.cam.require_zone) or bool(t.zones)) and \
+            t.eligible = ((not self.cam.require_zone) or bool(t.zones) or bool(t.lines)) and \
                          ((not self.cfg.objects.require_movement) or t.moved)
         self.events.process(self.cam.id, tracks, ended, frame, ts)
         self.last_tracks = [(t.label, t.group, t.box, t.score, t.id, t.stationary, t.confirmed,
-                             t.face.name if (t.face and t.face.person_id) else None) for t in tracks]
+                             t.face.name if (t.face and t.face.person_id) else (t.plate_name or t.plate)) for t in tracks]
+
+    def _lines(self, t, pt: tuple[float, float]) -> None:
+        if self.lines_px and t.prev_pt is not None:
+            for n, (a, b) in self.lines_px.items():
+                ln = self.cam.lines[n]
+                if (ln.objects and t.label not in ln.objects) or n in t.lines:
+                    continue
+                d = crossing(t.prev_pt, pt, a, b)
+                if d and (ln.direction == "both" or (ln.direction == "forward") == (d > 0)):
+                    t.lines.add(n)
+                    t.moved = True      # wer eine Linie überquert, bewegt sich
+                    log.info("[%s] %s überquert Linie %s", self.cam.id, t.label, n)
+        t.prev_pt = pt
+
+    def _loiter(self, t, ts: float, frame: np.ndarray) -> None:
+        for z in list(t.zone_enter):
+            if z not in t.current_zones:
+                t.zone_enter.pop(z, None)
+        for z in t.current_zones:
+            since = t.zone_enter.setdefault(z, ts)
+            sec = self.cam.zones[z].loiter_seconds
+            if (sec > 0 and z not in t.loitered and t.confirmed and ts - since >= sec
+                    and (t.moved or not self.cfg.objects.require_movement)):
+                t.loitered.add(z)
+                log.info("[%s] %s verweilt seit %d s in %s", self.cam.id, t.label, int(ts - since), z)
+                self.events.alert(self.cam.id, t, "loiter", z, frame, ts, int(ts - since))
 
     def _zone_ok(self, zone: str, label: str) -> bool:
         objs = self.cam.zones[zone].objects
@@ -264,6 +316,19 @@ class CameraWorker:
                 cv2.polylines(img, [poly.astype(np.int32)], True, (255, 120, 200), 2)
                 cv2.putText(img, name, tuple(poly[0].astype(int) + [4, 18]), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
                             (255, 120, 200), 2)
+            for name, (a, b) in self.lines_px.items():
+                pa, pb = (int(a[0]), int(a[1])), (int(b[0]), int(b[1]))
+                cv2.line(img, pa, pb, (80, 220, 255), 2, cv2.LINE_AA)
+                mx, my = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                n = max(1e-6, float(np.hypot(dx, dy)))
+                nx, ny = -dy / n * 22, dx / n * 22
+                d = self.cam.lines[name].direction
+                if d in ("both", "forward"):
+                    cv2.arrowedLine(img, (int(mx), int(my)), (int(mx + nx), int(my + ny)), (80, 220, 255), 2, tipLength=0.4)
+                if d in ("both", "backward"):
+                    cv2.arrowedLine(img, (int(mx), int(my)), (int(mx - nx), int(my - ny)), (80, 220, 255), 2, tipLength=0.4)
+                cv2.putText(img, name, (pa[0] + 4, pa[1] - 6), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (80, 220, 255), 2)
             for m in self.masks_px:
                 overlay = img.copy()
                 cv2.fillPoly(overlay, [m.astype(np.int32)], (40, 40, 40))

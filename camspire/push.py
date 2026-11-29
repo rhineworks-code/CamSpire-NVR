@@ -34,7 +34,12 @@ LABEL_DE = {"person": "Person", "car": "Auto", "truck": "LKW", "bus": "Bus", "mo
 # VAPID verlangt eine Kontaktadresse als mailto:-Link (wird von Google/Apple/Mozilla nicht geprüft)
 CONTACT = os.environ.get("CAMSPIRE_PUSH_CONTACT", "mailto:camspire-nvr@users.noreply.github.com")
 DEFAULT_PREFS = {"enabled": True, "cameras": None, "groups": ["person"], "faces": "all", "cooldown": 60,
-                 "quiet_from": "", "quiet_to": ""}
+                 "quiet_from": "", "quiet_to": "",
+                 "armed_only": True,      # nur, wenn CamSpire scharf geschaltet ist
+                 "zones": None,           # None = überall, sonst ["kamera:zone_oder_linie", …]
+                 "alerts": True,          # Linie überquert / Verweilen melden
+                 "plates": "all",         # Fahrzeuge: all | unknown | known
+                 "muted_until": 0}
 
 
 class Push:
@@ -106,8 +111,21 @@ class Push:
 
     # ------------------------------------------------------------------ Senden
     def event(self, ev: dict) -> None:
-        """Neues Ereignis: kurz warten (bestes Bild, evtl. erkanntes Gesicht), dann senden."""
-        self.q.put((time.time() + 2.5, ev))
+        """Neues Ereignis: kurz warten (bestes Bild, evtl. erkanntes Gesicht/Kennzeichen), dann senden."""
+        cam = self.ctx.cfg.cameras.get(ev["camera"])
+        delay = 4.5 if (cam and cam.plates and ev.get("grp") == "vehicle") else 2.5
+        self.q.put((time.time() + delay, ev))
+
+    def alert(self, ev: dict, alert: dict) -> None:
+        """Linie überquert / Verweilen: ersetzt die Meldung des Ereignisses (gleicher Tag)."""
+        self.q.put((time.time() + 0.5, {**ev, "_alert": alert}))
+
+    def mute(self, sid: int, seconds: int = 3600) -> None:
+        r = self.db.one("SELECT prefs FROM push_subs WHERE id=?", (sid,))
+        if not r:
+            raise ValueError("Gerät nicht gefunden")
+        p = {**DEFAULT_PREFS, **json.loads(r["prefs"] or "{}"), "muted_until": time.time() + seconds}
+        self.db.execute("UPDATE push_subs SET prefs=? WHERE id=?", (json.dumps(p), sid))
 
     def _loop(self) -> None:
         pending: list[tuple[float, dict]] = []
@@ -147,22 +165,39 @@ class Push:
         return (a <= now < b) if a < b else (now >= a or now < b)
 
     def _dispatch(self, ev: dict) -> None:
+        alert = ev.pop("_alert", None)
         ev = self._live_event(ev)
         cams = self.ctx.cfg.cameras
         cam_name = cams[ev["camera"]].name if ev["camera"] in cams else ev["camera"]
         who = ev.get("sub_label")
-        title = f"{who} – {cam_name}" if who else f"{LABEL_DE.get(ev['label'], ev['label'])} – {cam_name}"
-        body = time.strftime("%H:%M:%S", time.localtime(ev["start_ts"]))
-        if ev.get("zones"):
-            body += " · " + ", ".join(ev["zones"])
+        what = LABEL_DE.get(ev["label"], ev["label"])
+        plate = ev.get("plate")
+        subject = who or (plate if plate and ev["grp"] == "vehicle" else None) or what
+        if alert and alert["kind"] == "line":
+            title = f"{subject} überquert {alert['name']} – {cam_name}"
+        elif alert and alert["kind"] == "loiter":
+            title = f"{subject} verweilt in {alert['name']} – {cam_name}"
+        else:
+            title = f"{subject} – {cam_name}"
+        body = time.strftime("%H:%M:%S", time.localtime(alert["ts"] if alert else ev["start_ts"]))
+        if plate and who:
+            body += f" · {plate}"
+        if alert and alert.get("seconds"):
+            body += f" · seit {alert['seconds']} s"
+        places = sorted(set(ev.get("zones") or []) | set(ev.get("lines") or []))
+        if places and not alert:
+            body += " · " + ", ".join(places)
         sig = self.auth.sign(f"img:{ev['id']}", ttl=7 * 86400)
-        payload = {"title": title, "body": body, "tag": f"{ev['camera']}-{ev['grp']}",
-                   "image": f"/api/push/image/{ev['id']}?sig={sig}", "url": f"/#/events?ev={ev['id']}",
-                   "event_id": ev["id"], "ts": ev["start_ts"]}
+        base = {"title": title, "body": body, "tag": f"{ev['camera']}-{ev['grp']}",
+                "image": f"/api/push/image/{ev['id']}?sig={sig}", "url": f"/#/events?ev={ev['id']}&play=1",
+                "event_id": ev["id"], "ts": alert["ts"] if alert else ev["start_ts"]}
         now = time.time()
+        armed = self.ctx.alarm.armed() if getattr(self.ctx, "alarm", None) else True
         for s in self.db.query("SELECT * FROM push_subs"):
             p = {**DEFAULT_PREFS, **json.loads(s["prefs"] or "{}")}
-            if not p["enabled"] or self._quiet(p):
+            if not p["enabled"] or self._quiet(p) or now < float(p.get("muted_until") or 0):
+                continue
+            if p.get("armed_only") and not armed:
                 continue
             if p["cameras"] is not None and ev["camera"] not in p["cameras"]:
                 continue
@@ -170,15 +205,31 @@ class Push:
                 continue
             if ev["grp"] == "person" and p["faces"] == "unknown" and who:
                 continue
-            if p["faces"] == "known" and (ev["grp"] != "person" or not who):
+            if ev["grp"] == "person" and p["faces"] == "known" and not who:
+                continue
+            if ev["grp"] == "vehicle" and p.get("plates") == "unknown" and who:
+                continue
+            if ev["grp"] == "vehicle" and p.get("plates") == "known" and not who:
+                continue
+            if p.get("zones"):
+                want = set(p["zones"])
+                hit = {f"{ev['camera']}:{z}" for z in ([alert["name"]] if alert else places)}
+                if not (want & hit):
+                    continue
+            if alert and not p.get("alerts", True):
                 continue
             user = self.auth.get(s["user_id"])
             if not user or not user.can("events") or not user.cam_ok(ev["camera"]):
                 continue
             key = (s["id"], ev["camera"], ev["grp"], who or "")
-            if now - self._last.get(key, 0) < int(p.get("cooldown") or 0):
-                continue
-            self._last[key] = now
+            if not alert:
+                if now - self._last.get(key, 0) < int(p.get("cooldown") or 0):
+                    continue
+                self._last[key] = now
+            msig = self.auth.sign(f"mute:{s['id']}", ttl=7 * 86400)
+            payload = {**base, "mute": f"/api/push/mute/{s['id']}?sig={msig}",
+                       "actions": [{"action": "clip", "title": "▶ Clip ansehen"},
+                                   {"action": "mute", "title": "🔕 1 Std. stumm"}]}
             self.pool.submit(self._send, s, payload)
 
     def _send(self, s: dict, payload: dict) -> bool:

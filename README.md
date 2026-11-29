@@ -197,6 +197,48 @@ Danach `docker compose build && docker compose up -d`.
   Objekt **bewegt** hat. Bleibt trotzdem etwas hängen: im Ereignis auf **„Fehlalarm“** – CamSpire ignoriert dieses
   Objekt ab sofort an genau dieser Stelle (rückgängig unter Kamera → Ignorierte Stellen).
 
+## Zonen, Linien & Verweilen
+
+Im Kamera-Editor unter **Zonen, Linien & Masken**:
+
+* **Zone**: Bereich (z. B. „tor“). Optional **„Verweilen melden nach … s“**: bleibt ein Objekt so lange in der
+  Zone (Herumlungern), gibt es eine eigene Meldung. Unbewegte Dinge (Türknauf, Statue) lösen das nicht aus.
+* **Linie** (Stolperdraht): zwei Punkte A und B. Gemeldet wird das **Überqueren**, wahlweise in beide Richtungen
+  oder nur in bzw. gegen Pfeilrichtung (z. B. nur „rein aufs Grundstück“). Objektarten lassen sich einschränken.
+* **Nur Ereignisse in Zonen**: Objekte außerhalb aller Zonen, die auch keine Linie überqueren, lösen nichts aus.
+
+## Scharf / unscharf & Benachrichtigungsregeln
+
+Das **Schild-Symbol** (links unten bzw. am Handy oben rechts) schaltet CamSpire scharf oder unscharf.
+Unter *Einstellungen → Alarm & Kennzeichen* wählst du den Modus: **Immer scharf**, **Per Schalter** oder
+**Nach Zeitplan** (z. B. Mo–So 22–6 Uhr, Mo–Fr 8–17 Uhr). In Home Assistant gibt es dafür `switch.camspire_nvr_scharf`,
+z. B. automatisch scharf, wenn niemand zu Hause ist.
+
+Pro Gerät (*Mein Konto → Benachrichtigungen*) stellst du ein, was ankommt: Kameras, Objektarten, Gesichter
+(alle/unbekannte/bekannte), Kennzeichen (alle/unbekannte/bekannte), **nur wenn scharf**, **nur in bestimmten
+Zonen/Linien**, Meldungen für Linie/Verweilen, Pause und Ruhezeit. Erkennung, Aufnahme und Home Assistant laufen
+unabhängig davon immer.
+
+**Push mit Clip**: Jede Meldung hat zwei Knöpfe. **▶ Clip ansehen** öffnet das Ereignis und spielt die Aufnahme sofort
+ab, **🔕 1 Std. stumm** schaltet dieses Gerät eine Stunde stumm (ohne die App zu öffnen). Überquert ein Objekt
+später eine Linie, wird die Meldung durch „… überquert …“ ersetzt statt eine zweite zu schicken.
+
+## Kennzeichenerkennung
+
+Im Kamera-Editor **Kennzeichenerkennung** einschalten. Bei Fahrzeugen sucht CamSpire das Nummernschild
+(Detektor auf der GPU) und liest es (europäisches Texterkennungs-Modell) mehrfach – erst wenn die Lesungen
+übereinstimmen, gilt das Kennzeichen. Für eine gute Lesung holt CamSpire das Bild aus dem Hauptstream.
+Unter *Alarm & Kennzeichen* trägst du **bekannte Kennzeichen** mit Namen ein (1 Zeichen Toleranz) – dann heißt es
+„Papa – Einfahrt“ statt „Auto“. In Home Assistant: `sensor.camspire_<kamera>_letztes_kennzeichen` mit Attributen
+`name`, `known`, `score`. Am besten klappt es mit einer Kamera, die die Einfahrt nah und frontal sieht.
+
+## Freitextsuche
+
+Oben auf der Seite **Ereignisse** einfach beschreiben, was du suchst: „roter Transporter“, „Person mit Rucksack“,
+„Hund im Garten“, „Paketbote“ – auf Deutsch. Jedes Ereignisbild bekommt dafür einmal eine KI-Beschreibung (CLIP,
+auf der GPU), ältere Ereignisse werden nach dem Update im Hintergrund nacherfasst. Namen erkannter Personen und
+Kennzeichen findet die Suche ebenfalls. Abschaltbar unter *Einstellungen → Erkennung*.
+
 ## Gesichtserkennung – so lernt sie
 
 1. Unbekannte Gesichter landen unter **Gesichter → Unbekannt**, ähnliche werden automatisch gruppiert.
@@ -226,6 +268,10 @@ Stellschrauben in `faces:` – `recognition_threshold` höher = weniger Verwechs
 | `sensor` Erkanntes Gesicht (+ Attribute) | `sensor.camspire_einfahrt_erkanntes_gesicht` |
 | `camera` letzter Snapshot pro Gruppe | `camera.camspire_einfahrt_letzte_person` |
 | `switch` Erkennung an/aus | `switch.camspire_einfahrt_erkennung` |
+| `event` Linie überquert (`person`/`vehicle`/`animal`) | `event.camspire_einfahrt_linie_strasse` |
+| `event` Verweilen in Zone | `event.camspire_einfahrt_verweilen_in_tor` |
+| `sensor` Letztes Kennzeichen (+ Name, bekannt) | `sensor.camspire_einfahrt_letztes_kennzeichen` |
+| `switch` Scharf (Gerät „CamSpire NVR“) | `switch.camspire_nvr_scharf` |
 
 Jedes Ereignis kommt außerdem als JSON auf `camspire/events` (`type`: `new` / `update` / `end`).
 
@@ -289,6 +335,9 @@ Kamera ──RTSP──► go2rtc ──┬──► ffmpeg (NVDEC) ► Bewegung
 | `GET /api/cameras/<id>/export.mp4?start=&end=` | Export aus Daueraufnahme |
 | `POST /api/cameras/<id>/detect {"enabled": false}` | Erkennung pausieren |
 | `GET /api/stats` | GPU, Inferenzzeit, fps, Speicher |
+| `GET /api/search?q=roter+Transporter` | Freitextsuche |
+| `GET/PUT /api/alarm {"armed": true}` | scharf/unscharf |
+| `GET /api/events?plate=BNAB` | Ereignisse nach Kennzeichen |
 
 Vollständig unter `/api/docs`.
 

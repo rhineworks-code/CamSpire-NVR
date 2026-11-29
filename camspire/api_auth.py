@@ -342,6 +342,17 @@ def register(app: FastAPI, ctx, paths, db) -> None:
             return FileResponse(paths.media / r["snapshot"], media_type="image/jpeg")
         raise HTTPException(404)
 
+    @app.post("/api/push/mute/{sid}")
+    def push_mute(sid: int, sig: str = "", hours: float = 1):
+        """Aus der Benachrichtigung heraus („1 Std. stumm“) – signierter Link, kein Login nötig."""
+        if not auth.verify_sig(f"mute:{sid}", sig):
+            raise HTTPException(403)
+        try:
+            push.mute(sid, int(max(0.1, min(hours, 48)) * 3600))
+        except ValueError as e:
+            raise HTTPException(404, str(e))
+        return {"ok": True}
+
     # ------------------------------------------------------------------ Fehlalarm: Stelle künftig ignorieren
     @app.post("/api/events/{eid}/false-positive")
     def false_positive(eid: str, request: Request):
@@ -406,8 +417,14 @@ def register(app: FastAPI, ctx, paths, db) -> None:
         auth.rename_camera(old, new)
         for r in db.query("SELECT id, prefs FROM push_subs"):
             p = json.loads(r["prefs"] or "{}")
+            touched = False
             if p.get("cameras") and old in p["cameras"]:
                 p["cameras"] = [new if c == old else c for c in p["cameras"]]
+                touched = True
+            if p.get("zones") and any(z.startswith(f"{old}:") for z in p["zones"]):
+                p["zones"] = [f"{new}:{z.split(':', 1)[1]}" if z.startswith(f"{old}:") else z for z in p["zones"]]
+                touched = True
+            if touched:
                 db.execute("UPDATE push_subs SET prefs=? WHERE id=?", (json.dumps(p), r["id"]))
         result = ctx.apply_config(new_cfg)
         ctx.codecs.pop(old, None)

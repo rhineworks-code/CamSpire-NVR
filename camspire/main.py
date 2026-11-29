@@ -51,7 +51,10 @@ class Context:
         self.workers: dict[str, CameraWorker] = {}
         self.events: EventManager | None = None
         self.retention: Retention | None = None
-        self._apply_lock = threading.Lock()
+        self.plates = None
+        self.search = None
+        self.alarm = None
+        self._apply_lock = threading.RLock()
 
     # ------------------------------------------------------------------ Aufbau
     def build(self) -> None:
@@ -66,6 +69,11 @@ class Context:
         self._start_mqtt(cfg)
 
         self.events = EventManager(cfg, paths, self.db, self.hub, self.mqtt, self.faces, self.recorders)
+        from .alarm import Alarm
+        self.alarm = Alarm(self)
+        self._wire_mqtt()
+        self._load_plates(cfg)
+        self._load_search(cfg)
         try:
             from .push import Push
             self.push = Push(self.db, self.paths.config.parent, self.auth, self)
@@ -149,7 +157,49 @@ class Context:
         if cfg.mqtt.enabled and cfg.mqtt.host:
             from .mqtt import Mqtt
             self.mqtt = Mqtt(cfg, self.set_detect)
+            self._wire_mqtt()
             self.mqtt.start()
+
+    def _wire_mqtt(self) -> None:
+        if self.mqtt and self.alarm:
+            self.mqtt.on_arm = lambda on: threading.Thread(target=self.alarm.set, args=(on,), daemon=True).start()
+            self.mqtt.armed_now = self.alarm.armed
+
+    def _load_plates(self, cfg) -> None:
+        m = self.paths.models
+        if not any(c.plates for c in cfg.cameras.values()):
+            self.plates = None
+        elif self.plates is None:
+            if (m / "plate_det.onnx").exists() and (m / "plate_ocr.onnx").exists():
+                try:
+                    from .plates import PlateReader
+                    self.plates = PlateReader(m, cfg.detector.device, cfg.detector.gpu_id, cfg.plates)
+                    log.info("Kennzeichenerkennung aktiv (%s)", self.plates.provider)
+                except Exception:
+                    log.exception("Kennzeichenerkennung konnte nicht geladen werden")
+            else:
+                log.warning("Kennzeichen-Modelle fehlen in %s – Kennzeichenerkennung aus", m)
+        if self.plates:
+            self.plates.cfg = cfg.plates
+        for w in self.workers.values():
+            w.plates = self.plates
+
+    def _load_search(self, cfg) -> None:
+        from . import search as _search
+        if not cfg.search.enabled:
+            self.search = None
+        elif self.search is None:
+            if _search.available(self.paths.models):
+                try:
+                    self.search = _search.Search(self.paths.models, self.paths.media, self.db,
+                                                 cfg.detector.device, cfg.detector.gpu_id)
+                    log.info("Freitextsuche aktiv (%s)", self.search.provider)
+                except Exception:
+                    log.exception("Freitextsuche konnte nicht geladen werden")
+            else:
+                log.warning("Such-Modelle fehlen in %s – Freitextsuche aus", self.paths.models)
+        if self.events:
+            self.events.search = self.search
 
     def _make_camera(self, cid, cam, start: bool = True) -> None:
         cfg = self.cfg
@@ -159,6 +209,7 @@ class Context:
             if start:
                 rec.start()
         w = CameraWorker(cfg, cam, self.detector, self.events, self.faces, cfg.detector.gpu_id)
+        w.plates = self.plates
         self.workers[cid] = w
         if start:
             w.start()
@@ -292,6 +343,10 @@ class Context:
             # Schwellwerte für Gesichter / Detektor in laufenden Workern aktualisieren
             for w in self.workers.values():
                 w.detector, w.faces = self.detector, self.faces
+            self._load_plates(new)
+            self._load_search(new)
+            if self.alarm:
+                self.alarm._changed()
             log.info("Einstellungen übernommen: %s", ", ".join(changed) or "keine laufenden Dienste betroffen")
             self.hub.publish({"type": "config", "changed": changed})
             return {"changed": changed}
@@ -325,6 +380,10 @@ class Context:
             "mqtt": {"enabled": self.cfg.mqtt.enabled, "connected": bool(self.mqtt and self.mqtt.connected)},
             "go2rtc": bool(self.go2rtc.proc and self.go2rtc.proc.poll() is None),
             "active_events": len(self.events.active) if self.events else 0,
+            "plates": {"enabled": bool(self.plates), "provider": self.plates.provider if self.plates else None,
+                       "reads": self.plates.reads if self.plates else 0},
+            "search": self.search.stats() if self.search else {"provider": None, "indexed": 0},
+            "alarm": self.alarm.state() if self.alarm else None,
             "gpu": gpu,
         }
 

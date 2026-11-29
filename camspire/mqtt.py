@@ -5,6 +5,9 @@ Entitäten pro Kamera (Gerät "CamSpire <Kamera>"):
   sensor         Anzahl Personen / Fahrzeuge / Tiere, zuletzt erkanntes Gesicht
   camera         letzter Snapshot pro Gruppe
   switch         Erkennung an/aus
+  event          Linie überquert / Verweilen in Zone
+  sensor         letztes Kennzeichen
+Global (Gerät "CamSpire NVR"): switch Scharf/unscharf.
 Topic camspire/events liefert jedes Ereignis als JSON (new/update/end) für Automationen.
 """
 from __future__ import annotations
@@ -33,6 +36,8 @@ class Mqtt:
         self.m = cfg.mqtt
         self.p = self.m.topic_prefix
         self.on_detect_switch = on_detect_switch
+        self.on_arm: Callable[[bool], None] | None = None
+        self.armed_now: Callable[[], bool] | None = None
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"camspire-{int(time.time())}")
         if self.m.username:
             self.client.username_pw_set(self.m.username, self.m.password)
@@ -70,6 +75,7 @@ class Mqtt:
         log.info("MQTT verbunden mit %s:%s", self.m.host, self.m.port)
         self._pub(f"{self.p}/available", "online", retain=True)
         client.subscribe(f"{self.p}/+/detect/set")
+        client.subscribe(f"{self.p}/armed/set")
         client.subscribe(f"{self.m.discovery_prefix}/status")
         self._remove_legacy()
         self._discovery()
@@ -86,6 +92,10 @@ class Mqtt:
         if msg.topic == f"{self.m.discovery_prefix}/status" and payload == "online":
             self._discovery()   # HA neu gestartet
             return
+        if msg.topic == f"{self.p}/armed/set":
+            if self.on_arm:
+                self.on_arm(payload.upper() in ("ON", "1", "TRUE", "ARMED"))
+            return
         parts = msg.topic.split("/")
         if len(parts) == 4 and parts[2] == "detect" and parts[3] == "set":
             on = payload.upper() == "ON"
@@ -94,6 +104,13 @@ class Mqtt:
 
     # ------------------------------------------------------------------ Discovery
     def _discovery(self) -> None:
+        dp = self.m.discovery_prefix
+        self._pub(f"{dp}/switch/camspire_armed/config", {
+            "name": "Scharf", "unique_id": "camspire_armed", "availability": [{"topic": f"{self.p}/available"}],
+            "device": {"identifiers": ["camspire_nvr"], "name": "CamSpire NVR", "manufacturer": "CamSpire NVR", "model": "NVR"},
+            "command_topic": f"{self.p}/armed/set", "state_topic": f"{self.p}/armed/state", "icon": "mdi:shield-home"}, retain=True)
+        if self.armed_now:
+            self.armed_state(self.armed_now())
         for cid, cam in self.cfg.cameras.items():
             for topic, payload in self.discovery_items(cid, cam):
                 self._pub(topic, payload, retain=True)
@@ -133,6 +150,24 @@ class Mqtt:
                 "name": "Erkanntes Gesicht", "unique_id": f"camspire_{cid}_face", "device": dev,
                 "availability": avail, "state_topic": f"{self.p}/{cid}/face",
                 "json_attributes_topic": f"{self.p}/{cid}/face/attributes", "icon": "mdi:face-recognition"}))
+        for n in cam.lines:
+            luid = f"camspire_{cid}_line_{n}"
+            items.append((f"{dp}/event/{luid}/config", {
+                "name": f"Linie {n}", "unique_id": luid, "device": dev, "availability": avail,
+                "state_topic": f"{self.p}/{cid}/line/{n}", "event_types": ["person", "vehicle", "animal"],
+                "icon": "mdi:vector-line"}))
+        for z, zc in cam.zones.items():
+            if zc.loiter_seconds or all_zones:
+                vuid = f"camspire_{cid}_{z}_loiter"
+                items.append((f"{dp}/event/{vuid}/config", {
+                    "name": f"Verweilen in {z}", "unique_id": vuid, "device": dev, "availability": avail,
+                    "state_topic": f"{self.p}/{cid}/loiter/{z}", "event_types": ["person", "vehicle", "animal"],
+                    "icon": "mdi:timer-sand"}))
+        if cam.plates or all_zones:
+            items.append((f"{dp}/sensor/camspire_{cid}_plate/config", {
+                "name": "Letztes Kennzeichen", "unique_id": f"camspire_{cid}_plate", "device": dev,
+                "availability": avail, "state_topic": f"{self.p}/{cid}/plate",
+                "json_attributes_topic": f"{self.p}/{cid}/plate/attributes", "icon": "mdi:card-text-outline"}))
         items.append((f"{dp}/switch/camspire_{cid}_detect/config", {
             "name": "Erkennung", "unique_id": f"camspire_{cid}_detect", "device": dev, "availability": avail,
             "command_topic": f"{self.p}/{cid}/detect/set", "state_topic": f"{self.p}/{cid}/detect/state",
@@ -177,6 +212,21 @@ class Mqtt:
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if ok:
             self.client.publish(f"{self.p}/{cam}/{group}/snapshot", buf.tobytes(), retain=True)
+
+    def alert(self, cam: str, alert: dict, ev: dict) -> None:
+        topic = "line" if alert["kind"] == "line" else "loiter"
+        self._pub(f"{self.p}/{cam}/{topic}/{alert['name']}", {
+            "event_type": ev.get("grp", "person"), "label": ev.get("label"), "event_id": ev.get("id"),
+            "name": ev.get("sub_label"), "plate": ev.get("plate"), "seconds": alert.get("seconds")})
+
+    def plate(self, cam: str, plate: str, name: str | None, score: float, event_id: str) -> None:
+        self._pub(f"{self.p}/{cam}/plate", plate, retain=True)
+        self._pub(f"{self.p}/{cam}/plate/attributes", {"name": name, "known": bool(name), "score": round(score, 3),
+                                                       "event_id": event_id, "time": time.strftime("%Y-%m-%dT%H:%M:%S")},
+                  retain=True)
+
+    def armed_state(self, on: bool) -> None:
+        self._pub(f"{self.p}/armed/state", "ON" if on else "OFF", retain=True)
 
     def detect_state(self, cam: str, on: bool) -> None:
         self._pub(f"{self.p}/{cam}/detect/state", "ON" if on else "OFF", retain=True)

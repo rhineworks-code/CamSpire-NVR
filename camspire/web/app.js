@@ -19,6 +19,10 @@ const ICON = {
   empty: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 15s1.5-2 4-2 4 2 4 2M9 9h.01M15 9h.01"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   sparkle: '<svg viewBox="0 0 24 24"><path d="M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>',
+  shieldOff: '<svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M4 4l16 16"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  plate: '<svg viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 12h3M11 12h3M16 12h2"/></svg>',
 };
 const GROUP = { person: 'Person', vehicle: 'Fahrzeug', animal: 'Tier' };
 const LABEL = { person: 'Person', car: 'Auto', truck: 'LKW', bus: 'Bus', motorcycle: 'Motorrad', bicycle: 'Fahrrad',
@@ -61,7 +65,7 @@ function toast(html, onclick) {
 }
 
 // ---------------------------------------------------------------- State
-const state = { cams: [], counts: {}, stats: null, persons: [], page: null, eventsFilter: { camera: '', grp: '', person: '' } };
+const state = { cams: [], counts: {}, stats: null, persons: [], page: null, eventsFilter: { camera: '', grp: '', person: '', q: '' }, alarm: null };
 const listeners = new Set();
 const faceToasted = new Set();
 const emit = (msg) => listeners.forEach((fn) => fn(msg));
@@ -81,6 +85,7 @@ function connectWS(now = false) {
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.type === 'counts') state.counts[m.camera] = m.counts;
+    if (m.type === 'alarm') { state.alarm = { armed: m.armed, mode: m.mode }; renderArm(); }
     if (m.type === 'codecs') { const c = state.cams.find((x) => x.id === m.camera); if (c) c.codecs = m.codecs; }
     if (m.type === 'stats') { state.stats = m.stats; const n = m.stats.active_events; const b = $('#nav-active'); b.hidden = !n; b.textContent = n; }
     if (m.type === 'event' && m.action === 'new') {
@@ -294,7 +299,10 @@ function eventCard(ev) {
       <div class="title">${ev.sub_label ? `<span class="who">${esc(ev.sub_label)}</span>` : esc(LABEL[ev.label] || ev.label)}
         <span style="color:var(--muted);font-weight:400;font-size:12px;margin-left:auto">${Math.round((ev.top_score || 0) * 100)}%</span></div>
       <div class="meta"><span>${esc(cam?.name || ev.camera)}</span><span>${fmtTime(ev.start_ts)}</span><span>${fmtDur(ev.start_ts, ev.end_ts)}</span>
-        ${(ev.zones || []).map((z) => `<span class="pill">${esc(z)}</span>`).join('')}</div>
+        ${ev.plate ? `<span class="pill plate">${esc(ev.plate)}</span>` : ''}
+        ${(ev.zones || []).map((z) => `<span class="pill">${esc(z)}</span>`).join('')}
+        ${(ev.alerts || []).map((a) => `<span class="pill alert">${a.kind === 'line' ? '↦ ' : '⏳ '}${esc(a.name)}</span>`).join('')}
+        ${ev.match !== undefined && ev.match < 1 ? `<span class="pill match">${Math.round(ev.match * 100)}</span>` : ''}</div>
     </div>`;
   el.onclick = () => openEvent(ev.id);
   return el;
@@ -316,6 +324,8 @@ pages.events = async () => {
   const f = state.eventsFilter;
   main.innerHTML = `
     <div class="page-head"><h1>Ereignisse</h1><span class="spacer"></span></div>
+    <form class="searchbar" id="f-search">${ICON.search}<input type="search" id="f-q" placeholder="Suchen: „roter Transporter“, „Person mit Rucksack“, Name oder Kennzeichen" enterkeyhint="search" autocomplete="off">
+      <button class="btn small" type="button" id="f-qx" hidden>${ICON.close}</button></form>
     <div class="filters">
       <select id="f-cam"><option value="">Alle Kameras</option>${state.cams.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
       <div class="chips" id="f-grp">${['', 'person', 'vehicle', 'animal'].map((g) => `<span class="chip ${f.grp === g ? 'on' : ''}" data-g="${g}">${g ? ICON[g] + GROUP[g] : 'Alle'}</span>`).join('')}</div>
@@ -324,21 +334,39 @@ pages.events = async () => {
     </div>
     <div class="grid-events" id="evs"></div>
     <div style="text-align:center;margin-top:20px"><button class="btn" id="more" hidden>Ältere laden</button></div>`;
-  $('#f-cam').value = f.camera; $('#f-person').value = f.person;
+  $('#f-cam').value = f.camera; $('#f-person').value = f.person; $('#f-q').value = f.q;
   const grid = $('#evs'); let oldest = null;
   const q = () => new URLSearchParams(Object.entries({ camera: f.camera, grp: f.grp, person: f.person, limit: 60 }).filter(([, v]) => v)).toString();
   const load = async (more = false) => {
+    $('#f-qx').hidden = !f.q;
+    if (f.q) {
+      grid.innerHTML = '<div class="empty">Suche läuft …</div>';
+      const r = await api(`/api/search?${new URLSearchParams(Object.entries({ q: f.q, camera: f.camera, grp: f.grp, limit: 120 }).filter(([, v]) => v))}`);
+      let evs = r.results;
+      if (f.person && !f.person.startsWith('__')) evs = evs.filter((e) => e.sub_label === f.person);
+      grid.innerHTML = '';
+      const head = document.createElement('div'); head.className = 'day';
+      head.textContent = evs.length ? `${evs.length} Treffer für „${f.q}“${r.enabled ? ' – die besten zuerst' : ''}` : '';
+      if (evs.length) grid.append(head);
+      if (!evs.length) grid.innerHTML = `<div class="empty">${ICON.empty}Nichts gefunden${r.enabled ? '' : ' – die Bildsuche ist nicht aktiv (Einstellungen → Erkennung), gesucht wurde nur nach Namen und Kennzeichen'}</div>`;
+      evs.forEach((ev) => grid.append(eventCard(ev)));
+      $('#more').hidden = true;
+      return;
+    }
     const evs = await api(`/api/events?${q()}${more && oldest ? `&before=${oldest}` : ''}`);
     renderEventCards(grid, evs, true, more);
     if (evs.length) oldest = evs[evs.length - 1].start_ts;
     $('#more').hidden = evs.length < 60;
   };
+  $('#f-search').onsubmit = (e) => { e.preventDefault(); f.q = $('#f-q').value.trim(); $('#f-q').blur(); load(); };
+  $('#f-q').oninput = (e) => { if (!e.target.value && f.q) { f.q = ''; load(); } };
+  $('#f-qx').onclick = () => { f.q = ''; $('#f-q').value = ''; load(); };
   $('#f-cam').onchange = (e) => { f.camera = e.target.value; load(); };
   $('#f-person').onchange = (e) => { f.person = e.target.value; load(); };
   $$('#f-grp .chip').forEach((c) => (c.onclick = () => { f.grp = c.dataset.g; $$('#f-grp .chip').forEach((x) => x.classList.toggle('on', x === c)); load(); }));
   $('#more').onclick = () => load(true);
   await load();
-  const matches = (ev) => (!f.camera || ev.camera === f.camera) && (!f.grp || ev.grp === f.grp) && (!f.person || f.person.startsWith('__') || ev.sub_label === f.person);
+  const matches = (ev) => !f.q && (!f.camera || ev.camera === f.camera) && (!f.grp || ev.grp === f.grp) && (!f.person || f.person.startsWith('__') || ev.sub_label === f.person);
   const fn = (m) => {
     if (m.type !== 'event') return;
     const ev = m.event;
@@ -392,8 +420,10 @@ async function openEvent(id) {
           <dt>Beginn</dt><dd>${fmtTime(ev.start_ts)}</dd>
           <dt>Dauer</dt><dd>${fmtDur(ev.start_ts, ev.end_ts)}</dd>
           <dt>Sicherheit</dt><dd>${Math.round((ev.top_score || 0) * 100)}%</dd>
-          ${ev.sub_label ? `<dt>Gesicht</dt><dd class="who">${esc(ev.sub_label)}${ev.sub_score ? ` (${Math.round(ev.sub_score * 100)}%)` : ''}</dd>` : ''}
+          ${ev.sub_label ? `<dt>${ev.grp === 'vehicle' ? 'Fahrzeug' : 'Gesicht'}</dt><dd class="who">${esc(ev.sub_label)}${ev.sub_score ? ` (${Math.round(ev.sub_score * 100)}%)` : ''}</dd>` : ''}
+          ${ev.plate ? `<dt>Kennzeichen</dt><dd><span class="pill plate">${esc(ev.plate)}</span></dd>` : ''}
           ${ev.zones?.length ? `<dt>Zonen</dt><dd>${ev.zones.map(esc).join(', ')}</dd>` : ''}
+          ${(ev.alerts || []).map((a) => `<dt>${a.kind === 'line' ? 'Linie' : 'Verweilt'}</dt><dd>${esc(a.name)} · ${fmtTime(a.ts)}${a.seconds ? ` (${a.seconds} s)` : ''}</dd>`).join('')}
         </dl></div>
         ${faceBlock}
         ${ev.snapshot_url && can('download') ? `<a class="btn small" href="${ev.snapshot_url}" download>Snapshot herunterladen</a>` : ''}
@@ -646,6 +676,31 @@ function applyNav() {
   chip.innerHTML = `<a href="#/settings" class="me-link" title="Mein Konto"><i>${esc((me.display_name || me.username).slice(0, 1).toUpperCase())}</i><span>${esc(me.display_name || me.username)}</span></a>
     <button class="btn icon small" id="me-out" title="Abmelden"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg></button>`;
   $('#me-out').onclick = logout;
+  let arm = $('#arm-btn');
+  if (!arm) { arm = document.createElement('button'); arm.id = 'arm-btn'; arm.className = 'arm-btn'; $('.nav').insertBefore(arm, chip); arm.onclick = toggleArm; }
+  renderArm();
+}
+
+function renderArm() {
+  const b = $('#arm-btn'); if (!b) return;
+  const a = state.alarm;
+  b.hidden = !a;
+  if (!a) return;
+  b.classList.toggle('armed', a.armed);
+  b.disabled = !can('arm');
+  const mode = { always: 'immer scharf', manual: 'per Schalter', schedule: 'nach Zeitplan' }[a.mode] || '';
+  b.title = `${a.armed ? 'Scharf' : 'Unscharf'} (${mode})${can('arm') ? ' – tippen zum Umschalten' : ''}`;
+  b.innerHTML = `${a.armed ? ICON.shield : ICON.shieldOff}<span>${a.armed ? 'Scharf' : 'Unscharf'}</span>`;
+}
+
+async function toggleArm() {
+  const a = state.alarm; if (!a || !can('arm')) return;
+  const want = !a.armed;
+  if (a.mode === 'schedule' && !confirm(`Zeitplan pausieren und ${want ? 'scharf' : 'unscharf'} schalten?\n(Zurück zum Zeitplan: Einstellungen → Alarm & Kennzeichen)`)) return;
+  try {
+    state.alarm = await api('/api/alarm', { method: 'PUT', json: { armed: want } }); renderArm();
+    toast(`${want ? ICON.shield : ICON.shieldOff}<div><b>${want ? 'Scharf geschaltet' : 'Unscharf geschaltet'}</b><div style="color:var(--muted);font-size:12px">${want ? 'Push-Meldungen sind aktiv' : 'Meldungen mit „nur wenn scharf“ pausieren – Aufnahme läuft weiter'}</div></div>`);
+  } catch (e) { toast(`<span class="bad">${esc(e.message)}</span>`); }
 }
 
 (async function boot() {
@@ -664,6 +719,7 @@ function applyNav() {
   state.facesEnabled = !!cfg.faces_active;
   cfg.cameras.forEach((c) => (state.counts[c.id] = c.counts));
   if (can('events') || can('faces')) await loadPersons();
+  try { state.alarm = await api('/api/alarm'); renderArm(); } catch {}
   connectWS();
   route();
   updateUnknownBadge();

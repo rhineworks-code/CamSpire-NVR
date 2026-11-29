@@ -92,6 +92,11 @@ class Database:
         self.conn.execute("PRAGMA synchronous=NORMAL")
         self.conn.execute("PRAGMA foreign_keys=ON")
         self.conn.executescript(SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(events)").fetchall()}
+        for col, ddl in (("lines", "TEXT DEFAULT '[]'"), ("alerts", "TEXT DEFAULT '[]'"), ("plate", "TEXT")):
+            if col not in cols:
+                self.conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
+        self.conn.execute("CREATE INDEX IF NOT EXISTS ix_events_plate ON events(plate)")
 
     def execute(self, sql: str, params: Iterable[Any] = ()) -> sqlite3.Cursor:
         with self.lock:
@@ -108,11 +113,11 @@ class Database:
     # ---- Events -----------------------------------------------------------
     def upsert_event(self, ev: dict[str, Any]) -> None:
         cols = ["id", "camera", "label", "grp", "start_ts", "end_ts", "top_score", "box", "zones",
-                "sub_label", "sub_score", "person_id", "snapshot", "thumb", "face_thumb"]
+                "sub_label", "sub_score", "person_id", "snapshot", "thumb", "face_thumb", "lines", "alerts", "plate"]
         vals = []
         for c in cols:
             v = ev.get(c)
-            if c in ("box", "zones") and v is not None and not isinstance(v, str):
+            if c in ("box", "zones", "lines", "alerts") and v is not None and not isinstance(v, str):
                 v = json.dumps(v)
             vals.append(v)
         placeholders = ",".join("?" * len(cols))
@@ -122,7 +127,7 @@ class Database:
 
     @staticmethod
     def event_out(row: dict[str, Any]) -> dict[str, Any]:
-        for k in ("box", "zones"):
+        for k in ("box", "zones", "lines", "alerts"):
             if isinstance(row.get(k), str):
                 try:
                     row[k] = json.loads(row[k])
