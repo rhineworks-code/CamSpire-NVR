@@ -28,7 +28,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import CamSpireApi, CamSpireError
 from .const import CARD_URL, CONF_TOKEN, CONF_URL, CONF_VERIFY_SSL, DOMAIN
 
-VERSION = "1.7.1"
+VERSION = "1.7.2"
 from .coordinator import CamSpireCoordinator
 
 _LOGGER = logging.getLogger(__name__)

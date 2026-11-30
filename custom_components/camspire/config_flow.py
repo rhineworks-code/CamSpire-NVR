@@ -1,6 +1,7 @@
 """Einrichtung über die Oberfläche: Adresse + API-Token."""
 from __future__ import annotations
 
+import ipaddress
 from typing import Any
 from urllib.parse import urlparse
 
@@ -22,6 +23,14 @@ async def _validate(hass, url: str, token: str, verify: bool) -> dict:
         raise CamSpireError("keine CamSpire-Antwort")
     state = await api.get("/api/ha/state")
     return {"version": health.get("version"), "cameras": len(state.get("cameras", []))}
+
+
+def _is_ip(host: str | None) -> bool:
+    try:
+        ipaddress.ip_address(host or "")
+        return True
+    except ValueError:
+        return False
 
 
 def _norm(url: str) -> str:
@@ -47,15 +56,22 @@ class CamSpireConfigFlow(ConfigFlow, domain=DOMAIN):
             else:
                 await self.async_set_unique_id(urlparse(url).netloc.lower())
                 self._abort_if_unique_id_configured()
+                host = (user_input.get(CONF_RTSP_HOST) or "").strip()
                 return self.async_create_entry(
                     title=f"CamSpire ({urlparse(url).hostname})",
                     data={CONF_URL: url, CONF_TOKEN: user_input[CONF_TOKEN].strip(), CONF_VERIFY_SSL: user_input[CONF_VERIFY_SSL]},
-                    options={CONF_RTSP: True, CONF_RTSP_HOST: urlparse(url).hostname, CONF_RTSP_PORT: DEFAULT_RTSP_PORT},
+                    options={CONF_RTSP: bool(host), CONF_RTSP_HOST: host,
+                             CONF_RTSP_PORT: int(user_input.get(CONF_RTSP_PORT) or DEFAULT_RTSP_PORT)},
                     description_placeholders={"cameras": str(info["cameras"])})
+        prev = user_input or {}
+        guess = urlparse(_norm(prev[CONF_URL])).hostname if prev.get(CONF_URL) else ""
         schema = vol.Schema({
-            vol.Required(CONF_URL, default=(user_input or {}).get(CONF_URL, "http://")): str,
+            vol.Required(CONF_URL, default=prev.get(CONF_URL, "http://")): str,
             vol.Required(CONF_TOKEN): str,
             vol.Optional(CONF_VERIFY_SSL, default=True): bool,
+            # Live-Stream geht direkt per RTSP an den Server – eine Domain hinter einem Web-Proxy funktioniert dafür nicht
+            vol.Optional(CONF_RTSP_HOST, default=prev.get(CONF_RTSP_HOST, guess if _is_ip(guess) else "")): str,
+            vol.Optional(CONF_RTSP_PORT, default=prev.get(CONF_RTSP_PORT, DEFAULT_RTSP_PORT)): vol.All(vol.Coerce(int), vol.Range(min=1, max=65535)),
         })
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
 
