@@ -491,3 +491,9 @@ main { overflow-x: hidden; }
   .cam-big .ptz .ptz-zoom button { width: 64px; height: 40px; }
   .cam-big .ptz .ptz-side { min-width: 0; }
 }
+
+/* Version & Updates */
+#upd .upd-card { margin-bottom: 16px; }
+#upd .upd-card.has-update { border-color: var(--accent); }
+.upd-changes { margin: 0; padding-left: 20px; color: var(--muted); }
+.upd-changes li { margin: 3px 0; }

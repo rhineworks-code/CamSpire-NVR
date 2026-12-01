@@ -8,6 +8,9 @@ services:
         YOLO_MODEL: yolo11s        # yolo11n (sparsam) | yolo11s | yolo11m (genauer)
     container_name: camspire
     restart: unless-stopped
+    labels:
+      - com.centurylinklabs.watchtower.enable=true      # darf vom Updater aktualisiert werden
+      - com.centurylinklabs.watchtower.scope=camspire
     shm_size: 256mb
     # Erlaubt das Einbinden einer Netzwerkfestplatte (SMB/NFS) aus den Einstellungen heraus
     cap_add:
@@ -20,6 +23,8 @@ services:
     # network_mode: host
     environment:
       - TZ=Europe/Berlin
+      - UPDATE_TOKEN=${UPDATE_TOKEN:-}               # erzeugt ./update.sh automatisch in .env
+      - UPDATE_URL=${UPDATE_URL:-http://updater:8080}
     ports:
       # Host-Ports per .env änderbar (z. B. wenn Frigate parallel läuft):
       #   CAMSPIRE_WEB_PORT=5080  CAMSPIRE_RTSP_PORT=8564  CAMSPIRE_WEBRTC_PORT=8565
@@ -41,3 +46,22 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu, video, compute, utility]
+
+  # Updater: zieht auf Knopfdruck in der App (System → Version & Updates) das neue Image und startet CamSpire neu.
+  # Nur er hat Zugriff auf Docker; nach außen ist er nicht erreichbar (kein Port).
+  updater:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    container_name: camspire-updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --http-api-update --label-enable --scope camspire --cleanup
+    environment:
+      - WATCHTOWER_HTTP_API_TOKEN=${UPDATE_TOKEN:-}
+      # Nur falls das Image privat ist: GitHub-Name + Token (read:packages) in .env eintragen
+      - REPO_USER=${GHCR_USER:-}
+      - REPO_PASS=${GHCR_TOKEN:-}
+      - TZ=Europe/Berlin
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+      - com.centurylinklabs.watchtower.scope=camspire

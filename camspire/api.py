@@ -108,7 +108,7 @@ def create_app(ctx) -> FastAPI:
         m = R_CAM.match(path)
         if m:
             cam = m.group(1)
-        if path.startswith("/api/users"):
+        if path.startswith(("/api/users", "/api/update")):
             return None, None, True
         if path.startswith(("/api/settings", "/api/storage", "/api/archive", "/api/ptz/test")):
             return ["settings"], None, False
@@ -195,7 +195,25 @@ def create_app(ctx) -> FastAPI:
     # ------------------------------------------------------------------ Basis
     @app.get("/api/health")
     def health():
-        return {"ok": True, "app": "camspire", "version": __version__}
+        upd = getattr(ctx, "updater", None)
+        return {"ok": True, "app": "camspire", "version": __version__, "sha": upd.current["sha"] if upd else None}
+
+    # ------------------------------------------------------------------ Update aus der App (nur Admin)
+    @app.get("/api/update")
+    def update_status():
+        return ctx.updater.status()
+
+    @app.post("/api/update/check")
+    def update_check():
+        return ctx.updater.check()
+
+    @app.post("/api/update/apply")
+    def update_apply():
+        from .updater import UpdateError
+        try:
+            return ctx.updater.apply()
+        except UpdateError as e:
+            raise HTTPException(e.status, str(e))
 
     def _cam_info(cid: str) -> dict:
         cam = ctx.cfg.cameras[cid]

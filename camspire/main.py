@@ -88,6 +88,8 @@ class Context:
             self.events.push = self.push
         except Exception:
             log.exception("Push-Benachrichtigungen nicht verfügbar")
+        from .updater import Updater
+        self.updater = Updater(self)
         # offene Ereignisse vom letzten Lauf abschließen
         self.db.execute("UPDATE events SET end_ts=start_ts+1 WHERE end_ts IS NULL")
 

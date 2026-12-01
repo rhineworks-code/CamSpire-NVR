@@ -66,7 +66,22 @@ docker compose logs -f camspire
 Danach **http://SERVER:5080** öffnen – beim ersten Start landest du direkt in den **Einstellungen**
 und richtest dort Kameras, MQTT/Home Assistant und alles Weitere ein.
 
-**Updates:** `./update.sh` (holt Repo + neuestes Image, startet neu, räumt alte Images weg).
+**Updates:** am bequemsten **in der App**: *System → Version & Updates* → „Nach Updates suchen“ →
+„Jetzt einspielen“ (nur Admins). CamSpire sichert vorher Datenbank und `config.yml` (nach `media/backups/`, die
+letzten 5 bleiben), dann holt ein kleiner **Updater** (Watchtower, Container `camspire-updater`) das neue Image und
+startet CamSpire neu. Nach etwa ein bis zwei Minuten lädt die Seite von selbst neu. Gibt es eine neue Version,
+bekommen Admins eine Push-Meldung und am Menüpunkt *System* erscheint ein Punkt.
+
+Der Updater hat als Einziger Zugriff auf Docker, hat keinen Port nach außen und aktualisiert nur CamSpire. Die App
+stößt ihn über das geheime `UPDATE_TOKEN` an, das `./update.sh` beim ersten Lauf in der `.env` anlegt.
+
+* **Einmalig einrichten:** `./update.sh` ausführen – holt die neue `docker-compose.yml` mit dem Updater, legt das
+  Token an und startet beides.
+* `./update.sh` geht weiterhin jederzeit (holt Repo + neuestes Image, startet neu, räumt alte Images weg). Das Update
+  aus der App tauscht nur das Image – ändern sich `docker-compose.yml` oder `update.sh` selbst, einmal `./update.sh`.
+* Ist das Image privat, in `.env` zusätzlich `GHCR_USER=…` und `GHCR_TOKEN=…` (Token mit `read:packages`) eintragen.
+* Mit `network_mode: host` erreicht CamSpire den Updater nicht unter `updater` – dann in `.env`
+  `UPDATE_URL=http://127.0.0.1:8089` setzen und beim Updater `ports: ["127.0.0.1:8089:8080"]` ergänzen.
 
 Selbst bauen statt laden (z. B. anderes YOLO-Modell): `docker compose build && docker compose up -d` – erster Build ~10 min.
 
