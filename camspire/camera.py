@@ -255,7 +255,7 @@ class CameraWorker:
             if cands:
                 best = max(cands, key=lambda t: (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]))
                 H, W = frame.shape[:2]
-                self.ptz.track(best.box, W, H, ts)
+                self.ptz.track(best.box, W, H, ts, frame)
         if self.packages:
             self.packages.feed(self, frame, tracks, ts)
         self.last_tracks = [(t.label, t.group, t.box, t.score, t.id, t.stationary, t.confirmed,

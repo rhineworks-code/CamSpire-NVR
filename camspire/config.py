@@ -145,6 +145,9 @@ class PtzCfg(BaseModel):
     home_preset: str = ""         # Preset, zu dem nach dem Verfolgen zurückgefahren wird
     return_after: int = 20        # Sekunden ohne Ziel bis zur Rückkehr
     speed: float = 0.5            # 0.1 … 1.0
+    invert_pan: bool = False      # Kamera schwenkt bei „rechts“ nach links (viele günstige Kameras / kopfüber montiert)
+    invert_tilt: bool = False     # Kamera neigt bei „hoch“ nach unten
+    settle: float = 1.5           # s Wartezeit nach jedem Schwenk-Schritt (Bildverzögerung der Kamera)
 
 
 class LineCfg(BaseModel):
