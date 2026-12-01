@@ -54,6 +54,12 @@
 
         </activity>
 
+        <!-- Android 13+: Benachrichtigungs-Erlaubnis für die Webseite über die App erfragen -->
+        <activity
+            android:name="com.google.androidbrowserhelper.trusted.NotificationPermissionRequestActivity"
+            android:exported="false"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="de.rhineworks.camspire.fileprovider"

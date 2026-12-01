@@ -3,6 +3,8 @@ package de.rhineworks.camspire;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Bundle;
@@ -49,7 +51,8 @@ public class MainActivity extends Activity {
         String current = p.getString("server", null);
         boolean edit = ACTION_EDIT.equals(getIntent().getAction());
         if (current != null && !edit) {
-            open(current);
+            pending = current;
+            if (!askNotifications()) open(current);
             return;
         }
         setContentView(R.layout.activity_setup);
@@ -64,6 +67,29 @@ public class MainActivity extends Activity {
             return false;
         });
         renderServers();
+    }
+
+    private static final int REQ_NOTIF = 7;
+    private String pending;
+
+    /**
+     * Android 13+: Ohne eigene Benachrichtigungs-Erlaubnis zeigt Chrome die Meldungen unter „Chrome“ an
+     * (und stuft sie u. U. als Spam ein). Mit Erlaubnis erscheinen sie als „CamSpire“.
+     * @return true, wenn gefragt wird (open() folgt dann in onRequestPermissionsResult)
+     */
+    private boolean askNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return false;
+        if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") == PackageManager.PERMISSION_GRANTED) return false;
+        if (prefs().getBoolean("notif_asked", false)) return false;
+        prefs().edit().putBoolean("notif_asked", true).apply();
+        requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, REQ_NOTIF);
+        return true;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_NOTIF && pending != null) open(pending);
     }
 
     private SharedPreferences prefs() {
@@ -116,6 +142,8 @@ public class MainActivity extends Activity {
                 connect.setEnabled(true);
                 if (err != null) { setStatus(err, true); return; }
                 remember(base);
+                pending = base;
+                if (askNotifications()) return;      // danach geht es in onRequestPermissionsResult weiter
                 if (!ok) {
                     setStatus("Verbunden (CamSpire " + ver + "). Hinweis: Server bitte aktualisieren, sonst erscheint eine Adressleiste.", false);
                     ui.postDelayed(() -> open(base), 2500);
