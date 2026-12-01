@@ -12,8 +12,22 @@ import java.nio.charset.StandardCharsets;
 final class Net {
     private Net() { }
 
+    /** Gekoppeltes Gerät (Push-Kopplung): Server-Adresse und Anmeldung – oder null. */
+    static String[] device(android.content.Context ctx) {
+        android.content.SharedPreferences p = ctx.getSharedPreferences(MainActivity.PREFS, android.content.Context.MODE_PRIVATE);
+        int id = p.getInt("push_id", 0);
+        String secret = p.getString("push_secret", null), server = p.getString("push_server", null);
+        if (id == 0 || secret == null || server == null) return null;
+        return new String[]{server, id + ":" + secret};
+    }
+
     static String post(String url, String json) throws Exception {
+        return post(url, json, null);
+    }
+
+    static String post(String url, String json, String device) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        if (device != null) c.setRequestProperty("X-CamSpire-Device", device);
         c.setConnectTimeout(10000);
         c.setReadTimeout(15000);
         c.setRequestMethod("POST");
@@ -33,9 +47,14 @@ final class Net {
     }
 
     static byte[] get(String url, int maxBytes) throws Exception {
+        return get(url, maxBytes, null);
+    }
+
+    static byte[] get(String url, int maxBytes, String device) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(6000);
         c.setReadTimeout(8000);
+        if (device != null) c.setRequestProperty("X-CamSpire-Device", device);
         if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
         try (InputStream in = c.getInputStream()) {
             java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();

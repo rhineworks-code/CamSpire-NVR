@@ -102,6 +102,10 @@ final class Notifications {
             try { b.setWhen((long) (Double.parseDouble(ts) * 1000)).setShowWhen(true); } catch (Exception ignored) { }
         }
 
+        if ("1".equals(d.get("silent"))) {
+            b.setOnlyAlertOnce(true).setSilent(true);      // KI-Beschreibung: vorhandene Meldung still ersetzen
+        }
+
         if (CH_DOORBELL.equals(channel)) {
             b.setCategory(NotificationCompat.CATEGORY_CALL)
              .setPriority(NotificationCompat.PRIORITY_MAX)

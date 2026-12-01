@@ -31,11 +31,16 @@ const ICON = {
   arrow: '<svg viewBox="0 0 24 24"><path d="M12 5l-7 8h4v6h6v-6h4z"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7M5 10v10h14V10"/></svg>',
   target: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2"/></svg>',
+  tamper: '<svg viewBox="0 0 24 24"><path d="M12 3l9 16H3z"/><path d="M12 10v4M12 17h.01"/></svg>',
+  film: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 5v14M17 5v14M3 9h4M3 15h4M17 9h4M17 15h4"/></svg>',
 };
-const GROUP = { person: 'Person', vehicle: 'Fahrzeug', animal: 'Tier', package: 'Paket', doorbell: 'Klingel' };
+const GROUP = { person: 'Person', vehicle: 'Fahrzeug', animal: 'Tier', package: 'Paket', doorbell: 'Klingel', sound: 'Geräusch', tamper: 'Sabotage' };
 const LABEL = { person: 'Person', car: 'Auto', truck: 'LKW', bus: 'Bus', motorcycle: 'Motorrad', bicycle: 'Fahrrad',
   dog: 'Hund', cat: 'Katze', bird: 'Vogel', horse: 'Pferd', sheep: 'Schaf', cow: 'Kuh', bear: 'Bär', boat: 'Boot',
-  doorbell: 'Klingel', package: 'Paket abgelegt', package_taken: 'Paket weggenommen' };
+  doorbell: 'Klingel', package: 'Paket abgelegt', package_taken: 'Paket weggenommen', tamper: 'Sabotage-Verdacht',
+  glass: 'Glasbruch', smoke_alarm: 'Rauchmelder', scream: 'Schrei', siren: 'Sirene', baby: 'Babyweinen', gunshot: 'Knall',
+  car_alarm: 'Autoalarm', doorbell_sound: 'Klingelton', knock: 'Klopfen' };
 
 // ---------------------------------------------------------------- API
 async function api(path, opts = {}) {
@@ -391,13 +396,14 @@ function eventCard(ev) {
       ${ev.protected ? `<span class="prot" title="Geschützt – wird nicht automatisch gelöscht">${ICON.lock}</span>` : ''}
       ${ev.face_thumb_url ? `<img class="face" src="${ev.face_thumb_url}" alt="">` : ''}</div>
     <div class="body">
-      <div class="title">${ev.sub_label ? `<span class="who">${esc(ev.sub_label)}</span>` : esc(LABEL[ev.label] || ev.label)}
+      <div class="title">${ev.sub_label ? `<span class="${ev.grp === 'sound' || ev.grp === 'tamper' ? '' : 'who'}">${esc(ev.sub_label)}</span>` : esc(LABEL[ev.label] || ev.label)}
         <span style="color:var(--muted);font-weight:400;font-size:12px;margin-left:auto">${Math.round((ev.top_score || 0) * 100)}%</span></div>
       <div class="meta"><span>${esc(cam?.name || ev.camera)}</span><span>${fmtTime(ev.start_ts)}</span><span>${fmtDur(ev.start_ts, ev.end_ts)}</span>
         ${ev.plate ? `<span class="pill plate">${esc(ev.plate)}</span>` : ''}
         ${(ev.zones || []).map((z) => `<span class="pill">${esc(z)}</span>`).join('')}
         ${(ev.alerts || []).map((a) => `<span class="pill alert">${a.kind === 'line' ? '↦ ' : '⏳ '}${esc(a.name)}</span>`).join('')}
         ${ev.match !== undefined && ev.match < 1 ? `<span class="pill match">${Math.round(ev.match * 100)}</span>` : ''}</div>
+      ${ev.description ? `<div class="desc">${ICON.sparkle}<span>${esc(ev.description)}</span></div>` : ''}
     </div>`;
   el.onclick = () => openEvent(ev.id);
   return el;
@@ -418,12 +424,13 @@ function renderEventCards(container, evs, withDays = true, append = false) {
 pages.events = async () => {
   const f = state.eventsFilter;
   main.innerHTML = `
-    <div class="page-head"><h1>Ereignisse</h1><span class="spacer"></span></div>
+    <div class="page-head"><h1>Ereignisse</h1><span class="spacer"></span>
+      ${state.me?.is_admin || !state.me?.cameras ? `<button class="btn small" id="f-sum">${ICON.film}<span>Tag im Überblick</span></button>` : ''}</div>
     <form class="searchbar" id="f-search">${ICON.search}<input type="search" id="f-q" placeholder="Suchen: „roter Transporter“, „Person mit Rucksack“, Name oder Kennzeichen" enterkeyhint="search" autocomplete="off">
       <button class="btn small" type="button" id="f-qx" hidden>${ICON.close}</button></form>
     <div class="filters">
       <select id="f-cam"><option value="">Alle Kameras</option>${state.cams.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
-      <div class="chips" id="f-grp">${['', 'person', 'vehicle', 'animal', 'package', 'doorbell'].filter((g) => !['package', 'doorbell'].includes(g) || state.cams.some((c) => (g === 'doorbell' ? c.doorbell : c.packages?.length))).map((g) => `<span class="chip ${f.grp === g ? 'on' : ''}" data-g="${g}">${g ? ICON[g] + GROUP[g] : 'Alle'}</span>`).join('')}
+      <div class="chips" id="f-grp">${['', 'person', 'vehicle', 'animal', 'package', 'doorbell', 'sound', 'tamper'].filter((g) => !['package', 'doorbell', 'sound'].includes(g) || state.cams.some((c) => (g === 'doorbell' ? c.doorbell : g === 'sound' ? c.sounds?.length : c.packages?.length))).map((g) => `<span class="chip ${f.grp === g ? 'on' : ''}" data-g="${g}">${g ? ICON[g] + GROUP[g] : 'Alle'}</span>`).join('')}
         <span class="chip ${f.protected ? 'on' : ''}" id="f-prot">${ICON.lock}Geschützt</span></div>
       <select id="f-person"><option value="">Alle Gesichter</option><option value="__known__">Nur bekannte</option><option value="__unknown__">Nur unbekannte</option>
         ${state.persons.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')}</select>
@@ -462,6 +469,7 @@ pages.events = async () => {
   $('#f-person').onchange = (e) => { f.person = e.target.value; load(); };
   $$('#f-grp .chip').forEach((c) => (c.onclick = () => { f.grp = c.dataset.g; $$('#f-grp .chip').forEach((x) => x.classList.toggle('on', x === c)); load(); }));
   $('#more').onclick = () => load(true);
+  if ($('#f-sum')) $('#f-sum').onclick = () => openSummaries();
   await load();
   const matches = (ev) => !f.q && !f.protected && (!f.camera || ev.camera === f.camera) && (!f.grp || ev.grp === f.grp) && (!f.person || f.person.startsWith('__') || ev.sub_label === f.person);
   const fn = (m) => {
@@ -512,13 +520,14 @@ async function openEvent(id) {
     <div class="m-body"><div class="m-cols">
       <div>${media}</div>
       <div style="display:flex;flex-direction:column;gap:14px">
+        ${ev.description ? `<div class="card desc-card">${ICON.sparkle}<div><small>KI-Beschreibung</small>${esc(ev.description)}</div></div>` : ''}
         <div class="card" style="padding:14px"><dl class="kv">
           <dt>Kamera</dt><dd>${esc(cam?.name || ev.camera)}</dd>
           <dt>Datum</dt><dd>${new Date(ev.start_ts * 1000).toLocaleDateString('de-DE')}</dd>
           <dt>Beginn</dt><dd>${fmtTime(ev.start_ts)}</dd>
           <dt>Dauer</dt><dd>${fmtDur(ev.start_ts, ev.end_ts)}</dd>
           <dt>Sicherheit</dt><dd>${Math.round((ev.top_score || 0) * 100)}%</dd>
-          ${ev.sub_label ? `<dt>${ev.grp === 'vehicle' ? 'Fahrzeug' : 'Gesicht'}</dt><dd class="who">${esc(ev.sub_label)}${ev.sub_score ? ` (${Math.round(ev.sub_score * 100)}%)` : ''}</dd>` : ''}
+          ${ev.sub_label ? `<dt>${ev.grp === 'vehicle' ? 'Fahrzeug' : ev.grp === 'sound' ? 'Geräusch' : ev.grp === 'tamper' ? 'Grund' : 'Gesicht'}</dt><dd class="who">${esc(ev.sub_label)}${ev.sub_score ? ` (${Math.round(ev.sub_score * 100)}%)` : ''}</dd>` : ''}
           ${ev.plate ? `<dt>Kennzeichen</dt><dd><span class="pill plate">${esc(ev.plate)}</span></dd>` : ''}
           ${ev.zones?.length ? `<dt>Zonen</dt><dd>${ev.zones.map(esc).join(', ')}</dd>` : ''}
           ${(ev.alerts || []).filter((a) => ['line', 'loiter'].includes(a.kind)).map((a) => `<dt>${a.kind === 'line' ? 'Linie' : 'Verweilt'}</dt><dd>${esc(a.name)} · ${fmtTime(a.ts)}${a.seconds ? ` (${a.seconds} s)` : ''}</dd>`).join('')}
@@ -677,8 +686,22 @@ async function updateUnknownBadge(n) {
 
 // ---------- System
 pages.system = async () => {
-  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn" id="clean">Jetzt aufräumen</button></div><div id="upd"></div><div class="grid-sys" id="sys"></div>`;
+  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn" id="clean">Jetzt aufräumen</button></div><div id="upd"></div><div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>`;
   if (state.me?.is_admin) updateCard($('#upd'));
+  const xtra = async () => {
+    const box = $('#xtra'); if (!box) return;
+    const x = await api('/api/extras').catch(() => null); if (!x) return;
+    const tam = Object.entries(x.tamper || {}), snd = x.sounds || {}, g = x.genai;
+    const camName = (id) => state.cams.find((c) => c.id === id)?.name || id;
+    box.innerHTML = `<div class="grid-sys">
+      <div class="card"><h3>Sabotage-Erkennung</h3>${tam.length ? `<div class="list">${tam.map(([id, t]) => `<div class="li"><div><b>${esc(camName(id))}</b>
+        <small>${Object.keys(t.active).length ? `<span class="bad">⚠ ${Object.values(t.active).map(esc).join(', ')}</span>` : t.learning ? 'lernt die Szene …' : '✓ in Ordnung'} · Bildähnlichkeit ${Math.round(t.similarity * 100)} % · Kontrast ${t.contrast} · Schärfe ${Math.round(t.sharpness)}</small></div></div>`).join('')}</div>` : '<div class="muted">Aus oder noch keine Kamera aktiv.</div>'}</div>
+      <div class="card"><h3>Geräusch-Erkennung</h3>${snd.error ? `<div class="muted">${esc(snd.error)}</div>` : Object.keys(snd.cameras || {}).length ? `<div class="list">${Object.entries(snd.cameras).map(([id, v]) => `<div class="li"><div><b>${esc(camName(id))}</b>
+        <small>${esc(v.state)} · Pegel ${v.level} dB${v.top?.length ? ' · ' + v.top.map(([l, s]) => `${esc(l)} ${Math.round(s * 100)} %`).join(', ') : ''}</small></div></div>`).join('')}</div>` : '<div class="muted">Bei keiner Kamera eingeschaltet (Kamera-Editor → Sabotage & Geräusche).</div>'}</div>
+      <div class="card"><h3>KI-Beschreibung</h3>${g && g.enabled ? `<dl class="kv"><dt>Beschrieben</dt><dd>${g.done}</dd><dt>Warteschlange</dt><dd>${g.queue}</dd><dt>Dauer zuletzt</dt><dd>${g.last_ms ? (g.last_ms / 1000).toFixed(1) + ' s' : '–'}</dd>
+        ${g.failed ? `<dt>Fehler</dt><dd class="bad">${g.failed}${g.last_error ? ' – ' + esc(g.last_error) : ''}</dd>` : ''}</dl>` : '<div class="muted">Aus (Einstellungen → Erkennung).</div>'}</div></div>`;
+  };
+  xtra(); const xt = setInterval(xtra, 10000);
   const summary = await api('/api/events/summary?days=7').catch(() => null);
   const render = (s) => {
     if (!s) return;
@@ -734,7 +757,7 @@ pages.system = async () => {
   render(await api('/api/stats'));
   $('#clean').onclick = async () => { $('#clean').disabled = true; await api('/api/storage/cleanup', { method: 'POST' }); render(await api('/api/stats')); $('#clean').disabled = false; toast('Aufgeräumt'); };
   const t = setInterval(async () => render(await api('/api/stats').catch(() => null)), 3000);
-  return () => clearInterval(t);
+  return () => { clearInterval(t); clearInterval(xt); };
 };
 
 // ---------- Version & Updates (nur Admin) – wie bei Abendkasse/NodeSpire: prüfen und per Updater einspielen
@@ -788,6 +811,42 @@ async function applyUpdate(u) {
   setTimeout(poll, 5000);
 }
 
+// ---------- Tag im Überblick (Tageszusammenfassung)
+async function openSummaries(day = null) {
+  const c = openModal(`<div class="m-head"><h2>${ICON.film} Tag im Überblick</h2><span class="spacer"></span><button class="btn icon" data-close>${ICON.close}</button></div>
+    <div class="m-body"><div class="sum-player" id="sp"></div>
+      <div class="sum-bar"><input type="date" id="sd" value="${new Date().toLocaleDateString('sv')}" max="${new Date().toLocaleDateString('sv')}">
+        <button class="btn small" id="sb">Für diesen Tag erstellen</button><span id="ss" class="muted"></span></div>
+      <div class="sum-list" id="sl"></div></div>`, true);
+  let poll = null;
+  const fmtD = (d) => new Date(d + 'T12:00').toLocaleDateString('de-DE', { weekday: 'long', day: '2-digit', month: 'long' });
+  const play = (d) => {
+    $('#sp', c).innerHTML = `<video src="/api/summaries/${d}.mp4" controls autoplay playsinline poster="/api/summaries/${d}.jpg"></video><div class="muted" style="margin-top:6px">${esc(fmtD(d))}</div>`;
+    $$('.sum-item', c).forEach((x) => x.classList.toggle('on', x.dataset.d === d));
+  };
+  const load = async () => {
+    const r = await api('/api/summaries');
+    $('#ss', c).textContent = r.busy ? `wird erstellt (${r.busy}) – ${r.progress}` : r.enabled ? `automatisch täglich um ${r.time} Uhr` : 'automatisch: aus (Einstellungen → Erkennung)';
+    $('#sb', c).disabled = !!r.busy;
+    $('#sl', c).innerHTML = r.items.length ? r.items.map((s) => `<div class="sum-item" data-d="${s.day}">
+        ${s.error ? `<div class="sum-err">⚠</div>` : `<img src="/api/summaries/${s.day}.jpg?v=${Math.round(s.created)}" alt="" loading="lazy">`}
+        <div><b>${esc(fmtD(s.day))}</b><small>${s.error ? esc(s.error) : `${s.events} Ereignisse · ${Math.round(s.seconds)} s`}</small></div></div>`).join('')
+      : '<div class="empty">Noch keine Zusammenfassung – oben einen Tag wählen und erstellen.</div>';
+    $$('.sum-item', c).forEach((x) => (x.onclick = () => { if (!x.querySelector('.sum-err')) play(x.dataset.d); }));
+    if (r.busy && !poll) poll = setInterval(load, 2000);
+    if (!r.busy && poll) { clearInterval(poll); poll = null; }
+    return r;
+  };
+  c.onclose = () => { if (poll) clearInterval(poll); };
+  $('#sb', c).onclick = async () => {
+    try { await api('/api/summaries', { method: 'POST', json: { day: $('#sd', c).value } }); toast('Zusammenfassung wird erstellt …'); load(); }
+    catch (e) { toast(`<span class="bad">${esc(e.message)}</span>`); }
+  };
+  const r = await load();
+  const first = day || r.items.find((s) => !s.error)?.day;
+  if (first && r.items.some((s) => s.day === first && !s.error)) play(first);
+}
+
 // ---------------------------------------------------------------- Modal & Router
 function openModal(html, wide = false) {
   const m = $('#modal'), c = $('#modal-card');
@@ -817,6 +876,7 @@ async function route() {
   const qs = new URLSearchParams(location.hash.split('?')[1] || '');
   const ev = qs.get('ev');
   if (page === 'events' && ev) openEvent(ev).catch(() => toast('Ereignis nicht mehr vorhanden'));
+  if (page === 'events' && qs.get('summary')) openSummaries(qs.get('summary'));
   const camId = qs.get('cam');
   if (page === 'live' && camId) { const c = state.cams.find((x) => x.id === camId); if (c) openCamera(c, { ring: qs.get('ring') === '1' }); }
 }

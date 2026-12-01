@@ -90,6 +90,14 @@ class Context:
             log.exception("Push-Benachrichtigungen nicht verfügbar")
         from .updater import Updater
         self.updater = Updater(self)
+        from .tamper import TamperMonitor
+        self.tamper = TamperMonitor(self)
+        from .genai import GenAi
+        self.genai = GenAi(self)
+        self.events.genai = self.genai
+        from .summary import Summaries
+        self.summaries = Summaries(self)
+        self.sounds = None
         # offene Ereignisse vom letzten Lauf abschließen
         self.db.execute("UPDATE events SET end_ts=start_ts+1 WHERE end_ts IS NULL")
 
@@ -113,6 +121,19 @@ class Context:
             threading.Thread(target=self._probe_codecs, args=(cid, self.cfg.cameras[cid]), daemon=True).start()
         self.retention.start()
         threading.Thread(target=self._stats_loop, name="stats", daemon=True).start()
+        threading.Thread(target=self._start_sounds, name="sounds-init", daemon=True).start()
+
+    def _start_sounds(self) -> None:
+        """Geräusch-Modell erst laden, wenn eine Kamera Geräusche erkennen soll (spart Grafikspeicher)."""
+        if not any(c.sounds for c in self.cfg.cameras.values()):
+            return
+        try:
+            if self.sounds is None:
+                from .sounds import SoundEngine
+                self.sounds = SoundEngine(self, self.paths.models)
+            self.sounds.apply()
+        except Exception:
+            log.exception("Geräusch-Erkennung")
 
     def stop(self) -> None:
         log.info("Beende …")
@@ -261,6 +282,9 @@ class Context:
             from .ptz import PtzController
             self.ptz[cid] = PtzController(cam)
         w.ptz = self.ptz.get(cid)
+        if getattr(self, "tamper", None):
+            self.tamper.watches.pop(cid, None)       # Kamera neu eingerichtet -> Szene neu lernen
+            w.tamper = self.tamper.watch(cid)
         self.workers[cid] = w
         if start:
             w.start()
@@ -332,9 +356,18 @@ class Context:
                 self.go2rtc.restart(new)
                 changed.append("go2rtc")
             elif g_old["streams"] != g_new["streams"]:
-                self.go2rtc.write(new)
-                self.go2rtc.update_streams(g_old["streams"], g_new["streams"])
-                changed.append("Streams")
+                exec_changed = any(src and src[0].startswith("exec:")
+                                   for name in set(g_old["streams"]) | set(g_new["streams"])
+                                   for src in (g_old["streams"].get(name), g_new["streams"].get(name))
+                                   if g_old["streams"].get(name) != g_new["streams"].get(name))
+                if exec_changed:
+                    # Privatsphäre-Streams (exec:) lassen sich nicht über die go2rtc-API anlegen -> kurz neu starten
+                    self.go2rtc.restart(new)
+                    changed.append("go2rtc (Privatsphäre-Masken)")
+                else:
+                    self.go2rtc.write(new)
+                    self.go2rtc.update_streams(g_old["streams"], g_new["streams"])
+                    changed.append("Streams")
 
             # Objekterkennung
             if dump(old.detector) != dump(new.detector):
@@ -400,6 +433,14 @@ class Context:
             self._load_plates(new)
             self._load_search(new)
             self._load_packages(new)
+            if self.sounds:
+                for cid, cam in new.cameras.items():      # geänderte Kamera -> Ton neu verbinden
+                    o = old.cameras.get(cid)
+                    if cid in self.sounds.listeners and (o is None or dump(o) != dump(cam)):
+                        self.sounds.listeners.pop(cid).stop()
+                self.sounds.apply()
+            if any(c.sounds for c in new.cameras.values()) and self.sounds is None:
+                threading.Thread(target=self._start_sounds, daemon=True).start()
             if self.alarm:
                 self.alarm._changed()
             log.info("Einstellungen übernommen: %s", ", ".join(changed) or "keine laufenden Dienste betroffen")

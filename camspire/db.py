@@ -98,6 +98,11 @@ class Database:
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
         scols = {r[1] for r in self.conn.execute("PRAGMA table_info(segments)").fetchall()}
+        ecols = {r[1] for r in self.conn.execute("PRAGMA table_info(events)").fetchall()}
+        if "description" not in ecols:
+            self.conn.execute("ALTER TABLE events ADD COLUMN description TEXT")
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS summaries (
+            day TEXT PRIMARY KEY, path TEXT, created REAL, events INTEGER, seconds REAL, bytes INTEGER, error TEXT)""")
         if "keep" not in scols:
             self.conn.execute("ALTER TABLE segments ADD COLUMN keep INTEGER DEFAULT 0")
         self.conn.execute("CREATE INDEX IF NOT EXISTS ix_events_plate ON events(plate)")

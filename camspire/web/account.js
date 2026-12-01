@@ -305,10 +305,12 @@ async function renderPush(box) {
       <div class="f-row"><div class="f-label">Linie überquert / Verweilen<small>eigene Meldung, ersetzt die vorige</small></div><div class="f-ctl"><button class="switch ${p.alerts !== false ? 'on' : ''}" data-k="alerts"></button></div></div>
       ${cams.some((c) => c.doorbell) ? `<div class="f-row"><div class="f-label">Türklingel<small>kommt immer – auch wenn unscharf</small></div><div class="f-ctl"><button class="switch ${p.doorbell !== false ? 'on' : ''}" data-k="doorbell"></button></div></div>` : ''}
       ${cams.some((c) => c.packages?.length) ? `<div class="f-row"><div class="f-label">Pakete<small>abgelegt / weggenommen</small></div><div class="f-ctl"><button class="switch ${p.packages !== false ? 'on' : ''}" data-k="packages"></button></div></div>` : ''}
+      ${cams.some((c) => c.sounds?.length) ? `<div class="f-row"><div class="f-label">Geräusche<small>Glasbruch, Rauchmelder usw. – Rauchmelder kommt immer</small></div><div class="f-ctl"><button class="switch ${p.sounds !== false ? 'on' : ''}" data-k="sounds"></button></div></div>` : ''}
+      <div class="f-row"><div class="f-label">Sabotage-Verdacht<small>Kamera verdeckt, verdreht, unscharf oder ausgefallen – kommt immer</small></div><div class="f-ctl"><button class="switch ${p.tamper !== false ? 'on' : ''}" data-k="tamper"></button></div></div>
       ${p.muted_until * 1000 > Date.now() ? `<div class="f-row"><div class="f-label">Stummgeschaltet</div><div class="f-ctl"><span class="muted">bis ${new Date(p.muted_until * 1000).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}</span> <button class="btn small" data-unmute>Aufheben</button></div></div>` : ''}
       <div class="f-row"><div class="f-label">Pause zwischen Meldungen<small>pro Kamera und Objektart</small></div><div class="f-ctl"><div class="range"><input type="range" min="0" max="900" step="15" value="${p.cooldown}" data-cd><output>${p.cooldown} s</output></div></div></div>
       <div class="f-row"><div class="f-label">Ruhezeit<small>keine Meldungen in diesem Zeitraum</small></div><div class="f-ctl"><input type="time" value="${p.quiet_from || ''}" data-q="quiet_from"> bis <input type="time" value="${p.quiet_to || ''}" data-q="quiet_to"></div></div>`;
-    H.$$('[data-k]', pp).forEach((b) => (b.onclick = () => { const k = b.dataset.k; p[k] = ['alerts', 'doorbell', 'packages'].includes(k) ? p[k] === false : !p[k]; save(); render(); }));
+    H.$$('[data-k]', pp).forEach((b) => (b.onclick = () => { const k = b.dataset.k; p[k] = ['alerts', 'doorbell', 'packages', 'sounds', 'tamper'].includes(k) ? p[k] === false : !p[k]; save(); render(); }));
     H.$$('[data-pl]', pp).forEach((b) => (b.onclick = () => { p.plates = b.dataset.pl; save(); render(); }));
     H.$$('[data-z]', pp).forEach((c) => (c.onclick = () => { const z = c.dataset.z; let l = [...(p.zones || [])]; l = l.includes(z) ? l.filter((x) => x !== z) : [...l, z]; p.zones = l.length ? l : null; save(); render(); }));
     const um = H.$('[data-unmute]', pp); if (um) um.onclick = () => { p.muted_until = 0; save(); render(); };
@@ -332,7 +334,10 @@ function renderInstall(box) {
       let v = ''; try { v = localStorage.getItem('camspire_app_ver') || ''; } catch {}
       box.innerHTML = `<div class="storage-status ok">✓ CamSpire-App${v ? ` – Version ${H.esc(v)}` : ''}</div>
         <div class="row-actions" style="margin-top:10px"><a class="btn small" href="${appUpdateUrl}">App auf Updates prüfen</a></div>
-        <p class="muted small" style="margin:8px 0 0">Die App sucht auch selbst alle 12 Stunden nach einer neuen Version und meldet sich dann.</p>`;
+        <p class="muted small" style="margin:8px 0 0">Die App sucht auch selbst alle 12 Stunden nach einer neuen Version und meldet sich dann.</p>
+        <p class="muted small" style="margin:8px 0 0"><b>Widget:</b> Startbildschirm lange drücken → Widgets → CamSpire – zeigt das Bild einer Kamera.
+          <b>Schnellkachel:</b> Benachrichtigungsfeld ganz aufziehen → Stift → „CamSpire“ hinzufügen – schaltet scharf/unscharf.
+          Beides nutzt die Kopplung der Benachrichtigungen (oben aktivieren).</p>`;
       return;
     }
     if (isStandalone()) { box.innerHTML = '<div class="storage-status ok">✓ CamSpire läuft als installierte App.</div>'; return; }

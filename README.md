@@ -12,6 +12,9 @@ lernender Gesichtserkennung und Home-Assistant-Anbindung über MQTT.
 | **Speicher** | Aufnahme nur bei Ereignissen, ohne Neukodierung, Vorlauf aus dem RAM, harte GB-Obergrenze |
 | **Live** | WebRTC / MSE im Browser, Restream per RTSP für Home Assistant |
 | **HA** | MQTT-Discovery: Sensoren, Belegung pro Zone, Snapshots, erkannte Person, Erkennung an/aus |
+| **Datenschutz** | Privatsphäre-Masken: Bereiche werden in Live-Bild, Aufnahme und Restream geschwärzt |
+| **Sicherheit** | Sabotage-Erkennung (verdeckt, unscharf, verdreht, offline, Aufnahme-Lücke), Geräusch-Erkennung (Glasbruch, Rauchmelder …) |
+| **KI** | Ereignis-Beschreibungen per lokalem Bild-Sprachmodell (Ollama), Tageszusammenfassung als Clip |
 
 ## Umstieg von „Argus NVR“
 
@@ -142,6 +145,15 @@ PIN und Muster liegen nur als Hash auf dem Gerät; nach 5 Fehlversuchen wächst 
 setzt die Sperre zurück – danach ist eine normale Anmeldung mit Passwort nötig. Funktioniert in der App ebenso wie
 im Browser bzw. als installierte Web-App.
 
+### Widget & Schnellkachel
+
+* **Widget**: Startbildschirm lange drücken → Widgets → CamSpire. Zeigt das aktuelle Bild einer Kamera (lädt bei
+  jeder Meldung und alle 30 Minuten neu, ↻ zum Aktualisieren), antippen öffnet das Live-Bild.
+* **Schnellkachel**: Benachrichtigungsfeld ganz aufziehen → Stift → „CamSpire“ hinzufügen. Zeigt scharf/unscharf
+  und schaltet mit einem Tipp um.
+
+Beides meldet sich über die Kopplung der Benachrichtigungen an (Mein Konto → Benachrichtigungen → aktivieren).
+
 ### Benachrichtigungen in der App
 
 Meldungen erscheinen als **„CamSpire“** (statt „Chrome“), mit eigenen Kanälen **Klingel** (Klingelton, Vollbild über
@@ -162,6 +174,12 @@ türkis = Aufnahme mit Ereignis, blau = Daueraufnahme, farbige Marker = Ereignis
 Strg + Mausrad bzw. +/− zoomt, Klick auf einen Marker springt zum Ereignis.
 Abspielen mit 1×–16×, ⏮/⏭ springt zum vorigen/nächsten Ereignis, „Ausschnitt“ lädt die Stelle als MP4.
 Tastatur: Leertaste = Play/Pause, ←/→ = 5 s (mit Shift 60 s).
+
+### Mehrere Kameras gleichzeitig
+
+Im Verlauf **„⊞ Mehrere“** antippen und bis zu vier Kameras wählen: Sie laufen **synchron** zur Hauptkamera
+(gleiche Uhrzeit, auch beim Spulen, Springen und mit 2×–16×). Die Hauptkamera bestimmt Zeitachse und Ereignisliste;
+eine andere Kachel antippen macht sie zur Hauptkamera – praktisch, um jemandem ums Haus zu folgen.
 
 ## Speicherort: lokal oder Netzwerkfestplatte
 
@@ -246,6 +264,62 @@ Im Kamera-Editor unter **Zonen, Linien & Masken**:
 * **Linie** (Stolperdraht): zwei Punkte A und B. Gemeldet wird das **Überqueren**, wahlweise in beide Richtungen
   oder nur in bzw. gegen Pfeilrichtung (z. B. nur „rein aufs Grundstück“). Objektarten lassen sich einschränken.
 * **Nur Ereignisse in Zonen**: Objekte außerhalb aller Zonen, die auch keine Linie überqueren, lösen nichts aus.
+
+## Privatsphäre-Masken
+
+Im Kamera-Editor unter **Zonen, Linien & Masken** → **„+ Privatsphäre“**: Der Bereich wird **schwarz** – im
+Live-Bild, in allen Aufnahmen, Snapshots, Ereignisbildern und im RTSP-Restream für Home Assistant (z. B.
+Nachbargrundstück, Gehweg, Fenster gegenüber). Anders als „Maske“ (blendet nur die Erkennung aus) verlässt der
+Bereich die Kamera-Pipeline nie ungeschwärzt.
+
+Technik: go2rtc holt den Originalstream als `<kamera>_raw`, CamSpire brennt die Flächen per ffmpeg ein und kodiert
+auf der Grafikkarte (NVENC) neu; alles andere nutzt nur den geschwärzten Stream. Kostet pro Kamera etwas
+GPU-Leistung. Der Rohstream ist über die Oberfläche für niemanden abrufbar – über den RTSP-Port (8554) im lokalen
+Netz aber schon; den Port deshalb nicht ins Internet freigeben.
+
+## Sabotage-Erkennung
+
+Meldet per Push, als Ereignis und in Home Assistant (`binary_sensor …_sabotage`), wenn eine Kamera blind ist:
+
+* **verdeckt / zugesprüht / dunkel** – Bild plötzlich fast einfarbig (langsame Dämmerung zählt nicht)
+* **unscharf** – Schärfe weit unter dem gelernten Normalwert (Linse beschlagen, verschmiert)
+* **verdreht oder zugestellt** – Szene passt nicht mehr zur gelernten Ansicht (nach 1 Minute wird die neue Ansicht übernommen)
+* **offline** – Kamera liefert keine Bilder · **Aufnahme-Lücke** – Aufnahme schreibt keine Segmente mehr
+
+Die ersten 2 Minuten nach dem Start lernt CamSpire die Szene. Einstellungen unter *Erkennung → Sabotage-Erkennung*,
+pro Kamera im Kamera-Editor abschaltbar. Den aktuellen Stand zeigt die Seite **System**.
+
+## Geräusch-Erkennung
+
+Kameras mit Mikrofon hören auf **Glasbruch, Rauchmelder, Hundegebell, Schreie, Sirenen, Babyweinen, Knall,
+Autoalarm, Klingelton und Klopfen** (KI-Modell PANNs/AudioSet auf der Grafikkarte). Pro Kamera im Kamera-Editor
+unter *Sabotage & Geräusche* auswählen. Erkannte Geräusche werden zu Ereignissen mit Bild und Clip, in Home Assistant
+gibt es eine Ereignis-Entität „Geräusch“. **Rauchmelder** und **Glasbruch** melden sich auch in Ruhezeiten,
+Rauchmelder auch unscharf. Empfindlichkeit unter *Erkennung → Geräusch-Erkennung*.
+
+## KI-Beschreibung (lokales Sprachmodell)
+
+Ein Bild-Sprachmodell auf deinem Server beschreibt jedes Ereignis in einem Satz („Paketbote in gelber Jacke legt einen
+Karton vor die Tür“). Die Beschreibung steht am Ereignis, ist über die Suche auffindbar, geht an Home Assistant
+(`sensor …_letzte_ki_beschreibung`) und ersetzt still die Push-Meldung. Es geht nichts ins Internet.
+
+Am einfachsten mit [Ollama](https://ollama.com) – auf demselben Server mit GPU:
+
+```bash
+docker run -d --gpus all --name ollama -p 11434:11434 -v ollama:/root/.ollama --restart unless-stopped ollama/ollama
+docker exec ollama ollama pull qwen2.5vl:7b      # oder gemma3:12b, llava:13b …
+```
+
+Dann unter *Einstellungen → Erkennung → KI-Beschreibung* die Adresse (z. B. `http://10.0.5.146:11434`) eintragen,
+„Modelle laden“, Modell wählen und **„Mit aktuellem Kamerabild testen“**. Auch OpenAI-kompatible Server
+(LM Studio, vLLM, LocalAI) gehen.
+
+## Tageszusammenfassung
+
+Jeden Abend (Standard 23:30) entsteht ein kurzer Clip „Was war los am …?“ mit den Höhepunkten aller Ereignisse –
+Titelkarte, je Ereignis ein paar Sekunden mit Uhrzeit, Kamera und ggf. KI-Beschreibung. Wichtiges (Klingel, Pakete,
+Sabotage, Geräusche, bekannte Personen) kommt zuerst. Ansehen unter **Ereignisse → „Tag im Überblick“**, dort lässt
+sich auch jeder andere Tag erstellen. Einstellungen unter *Erkennung → Tageszusammenfassung*.
 
 ## Scharf / unscharf & Benachrichtigungsregeln
 

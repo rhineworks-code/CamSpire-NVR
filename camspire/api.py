@@ -77,7 +77,7 @@ def create_app(ctx) -> FastAPI:
     auth = ctx.auth
     PUBLIC = ("/api/health", "/api/auth/", "/static/", "/manifest.webmanifest", "/sw.js", "/favicon.ico",
               "/api/push/image/", "/api/push/mute/", "/api/push/app/register",
-              "/api/push/app/token", "/.well-known/")
+              "/api/push/app/token", "/api/app/", "/.well-known/")
     import re as _re
     R_CAM = _re.compile(r"^/api/cameras/([a-z0-9_]+)/")
     R_EVENT = _re.compile(r"^/api/events/([^/]+)(/.*)?$")
@@ -110,8 +110,12 @@ def create_app(ctx) -> FastAPI:
             cam = m.group(1)
         if path.startswith(("/api/users", "/api/update")):
             return None, None, True
-        if path.startswith(("/api/settings", "/api/storage", "/api/archive", "/api/ptz/test")):
+        if path.startswith(("/api/settings", "/api/storage", "/api/archive", "/api/ptz/test", "/api/genai")):
             return ["settings"], None, False
+        if path.startswith("/api/summaries"):
+            return ["events"], None, False
+        if path.startswith("/api/extras"):
+            return ["system", "settings"], None, False
         if path.startswith("/api/alarm"):
             return (None if method == "GET" else ["arm"]), None, False
         if path.startswith("/api/search"):
@@ -179,6 +183,8 @@ def create_app(ctx) -> FastAPI:
         if u is None:
             return _fail(401, "Nicht angemeldet", setup=not auth.has_users())
         request.state.user = u
+        if path.startswith("/go2rtc/") and "_raw" in (request.query_params.get("src") or request.url.query or ""):
+            return _fail(403, "Ungeschwärzte Rohstreams sind gesperrt (Privatsphäre-Masken)")
         perm, cam, admin_only = rule(request.method, path, request.query_params)
         if admin_only and not u.is_admin:
             return _fail(403, "Nur für Admins")
@@ -226,6 +232,8 @@ def create_app(ctx) -> FastAPI:
                 "lines": list(cam.lines), "plates": cam.plates and bool(ctx.plates),
                 "doorbell": cam.doorbell, "ptz": cam.ptz.enabled, "autotrack": cam.ptz.autotrack,
                 "packages": [n for n, z in cam.zones.items() if z.packages],
+                "sounds": list(cam.sounds), "tamper": cam.tamper, "privacy": bool(cam.privacy),
+                "tamper_active": sorted(ctx.tamper.watches[cid].active) if getattr(ctx, "tamper", None) and cid in ctx.tamper.watches else [],
                 "live_stream": f"{cid}_sub" if cam.sub else cid, "main_stream": cid,
                 # H.264-Varianten (Umwandlung auf der GPU), falls der Browser H.265 nicht kann
                 "live_stream_h264": (f"{cid}_sub_h264" if cam.sub else f"{cid}_h264") if tc != "off" else None,
@@ -534,6 +542,12 @@ def create_app(ctx) -> FastAPI:
                        + " ORDER BY start_ts DESC LIMIT 200", (f"%{q}%", f"%{norm}%") if len(norm) >= 3 else (f"%{q}%",))
         for r in txt:
             out[r["id"]] = 1.0
+        # KI-Beschreibungen: alle Suchwörter müssen vorkommen
+        words = [w for w in q.split() if len(w) >= 3][:6]
+        if words:
+            for r in db.query("SELECT id FROM events WHERE " + " AND ".join(["description LIKE ? COLLATE NOCASE"] * len(words))
+                              + " ORDER BY start_ts DESC LIMIT 200", [f"%{w}%" for w in words]):
+                out[r["id"]] = max(out.get(r["id"], 0), 0.95)
         if ctx.search:
             hits = await asyncio.to_thread(ctx.search.search, q, None, limit)
             for eid, sc in hits:
@@ -809,6 +823,94 @@ def create_app(ctx) -> FastAPI:
         gpu_cache.update(ts=time.time(), data=data)
         return data
 
+    # ------------------------------------------------------------------ Sabotage / Geräusche / KI / Zusammenfassung
+    @app.get("/api/extras")
+    def extras(request: Request):
+        u = request.state.user
+        tam = getattr(ctx, "tamper", None)
+        snd = getattr(ctx, "sounds", None)
+        return {
+            "tamper": {cid: w.status() for cid, w in (tam.watches.items() if tam else []) if u.cam_ok(cid)},
+            "sounds": snd.status() if snd else {"ready": False, "error": None if not any(c.sounds for c in ctx.cfg.cameras.values())
+                                                else "wird geladen …", "cameras": {}},
+            "genai": ctx.genai.status() if getattr(ctx, "genai", None) else None,
+            "summary": ctx.summaries.status() if getattr(ctx, "summaries", None) else None,
+        }
+
+    @app.post("/api/genai/test")
+    async def genai_test(request: Request):
+        """Einstellungen ausprobieren: aktuelles Bild einer Kamera beschreiben lassen."""
+        from .config import SECRET, GenAiCfg
+        raw = await request.json()
+        cam = raw.pop("camera", None) or next(iter(ctx.workers), None)
+        if raw.get("api_key") == SECRET:
+            raw["api_key"] = ctx.cfg.genai.api_key
+        c = GenAiCfg.model_validate({**ctx.cfg.genai.model_dump(), **raw})
+        wk = ctx.workers.get(cam) if cam else None
+        jpeg = wk.latest_jpeg(annotate=False, max_w=1280, quality=85) if wk else None
+        if not jpeg:
+            raise HTTPException(400, "Kein Kamerabild verfügbar")
+        t0 = time.time()
+        try:
+            text = await asyncio.to_thread(ctx.genai.describe_image, jpeg, None, c)
+        except Exception as e:
+            raise HTTPException(502, f"{type(e).__name__}: {e}")
+        return {"text": text, "ms": int((time.time() - t0) * 1000), "camera": cam}
+
+    @app.get("/api/genai/models")
+    async def genai_models(url: str = "", provider: str = "ollama"):
+        """Verfügbare Modelle des Ollama-Servers (für die Auswahl)."""
+        url = (url or ctx.cfg.genai.url).rstrip("/")
+        try:
+            async with httpx.AsyncClient(timeout=8) as http:
+                if provider == "ollama":
+                    r = await http.get(f"{url}/api/tags")
+                    return {"models": [m["name"] for m in r.json().get("models", [])]}
+                r = await http.get(f"{url if url.endswith('/v1') else url + '/v1'}/models")
+                return {"models": [m["id"] for m in r.json().get("data", [])]}
+        except Exception as e:
+            raise HTTPException(502, f"Server nicht erreichbar: {e}")
+
+    def _summary_ok(request: Request) -> None:
+        u = request.state.user
+        if not u.is_admin and u.cameras is not None:
+            raise HTTPException(403, "Die Tageszusammenfassung zeigt alle Kameras – nur für Benutzer mit Zugriff auf alle")
+
+    @app.get("/api/summaries")
+    def summaries(request: Request):
+        _summary_ok(request)
+        return {"items": ctx.summaries.list(), **ctx.summaries.status(), "enabled": ctx.cfg.summary.enabled,
+                "time": ctx.cfg.summary.time}
+
+    @app.post("/api/summaries")
+    async def summary_build(request: Request):
+        _summary_ok(request)
+        body = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
+        day = str(body.get("day") or time.strftime("%Y-%m-%d"))
+        try:
+            time.strptime(day, "%Y-%m-%d")
+        except ValueError:
+            raise HTTPException(400, "Ungültiges Datum")
+        if not ctx.summaries.start(day):
+            raise HTTPException(409, f"Es wird gerade eine Zusammenfassung erstellt ({ctx.summaries.busy})")
+        return {"started": True, "day": day}
+
+    @app.get("/api/summaries/{day}.mp4")
+    def summary_video(day: str, request: Request):
+        _summary_ok(request)
+        p = ctx.summaries.path(day)
+        if not p.exists():
+            raise HTTPException(404)
+        return FileResponse(p, media_type="video/mp4")
+
+    @app.get("/api/summaries/{day}.jpg")
+    def summary_poster(day: str, request: Request):
+        _summary_ok(request)
+        p = ctx.summaries.path(day).with_suffix(".jpg")
+        if not p.exists():
+            raise HTTPException(404)
+        return FileResponse(p, media_type="image/jpeg")
+
     @app.get("/api/stats")
     def stats(request: Request):
         st = ctx.stats(gpu=_gpu())
@@ -852,7 +954,9 @@ def create_app(ctx) -> FastAPI:
                 "models": {"yolo": (paths.models / "yolo.onnx").exists(),
                            "faces": (paths.models / "face_det.onnx").exists(),
                            "plates": (paths.models / "plate_det.onnx").exists(),
-                           "search": (paths.models / "clip_vision.onnx").exists()},
+                           "search": (paths.models / "clip_vision.onnx").exists(),
+                           "audio": (paths.models / "audio" / "audio.onnx").exists()},
+                "sound_names": __import__("camspire.config", fromlist=["SOUND_NAMES"]).SOUND_NAMES,
                 "go2rtc": ctx.go2rtc.available,
                 "storage": ctx.storage.status(),
             },
@@ -1024,6 +1128,10 @@ def create_app(ctx) -> FastAPI:
     async def go2rtc_ws(sock: WebSocket, path: str):
         u = user_from(sock.headers, sock.cookies, sock.query_params)
         cam = stream_cam(sock.query_params.get("src"))
+        # Privatsphäre: ungeschwärzte Rohstreams sind für niemanden abrufbar (auch nicht für Admins)
+        if "_raw" in (sock.query_params.get("src") or ""):
+            await sock.close(code=4403)
+            return
         if u is None or not (u.can("live") or u.can("history")) or not path.startswith("api/ws") \
                 or (cam and not u.cam_ok(cam)) or (cam and cam not in ctx.cfg.cameras and not u.is_admin):
             await sock.close(code=4401)

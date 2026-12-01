@@ -393,6 +393,59 @@ def register(app: FastAPI, ctx, paths, db) -> None:
             raise HTTPException(403, str(e))
         return {"ok": True}
 
+    # ------------------------------------------------------------------ Android: Widget & Schnellkachel
+    # Anmeldung über die Push-Kopplung der App (Geräte-ID + Geheimnis) – die App hat kein Sitzungs-Cookie.
+    import hmac
+
+    def _device(request: Request):
+        raw = request.headers.get("x-camspire-device", "")
+        sid, _, secret = raw.partition(":")
+        if not sid.isdigit() or not secret:
+            raise HTTPException(401, "Gerät nicht gekoppelt – in der App Benachrichtigungen aktivieren")
+        r = db.one("SELECT user_id, auth, endpoint FROM push_subs WHERE id=?", (int(sid),))
+        if not r or not r["endpoint"].startswith("fcm:") or not hmac.compare_digest(r["auth"], secret):
+            raise HTTPException(401, "Gerät unbekannt – in der App Benachrichtigungen neu aktivieren")
+        u = auth.get(r["user_id"])
+        if not u:
+            raise HTTPException(403, "Benutzer gesperrt")
+        return u
+
+    @app.get("/api/app/cameras")
+    def app_cameras(request: Request):
+        u = _device(request)
+        if not u.can("live"):
+            return {"cameras": []}
+        return {"cameras": [{"id": cid, "name": c.name} for cid, c in ctx.cfg.cameras.items() if u.cam_ok(cid)]}
+
+    @app.get("/api/app/frame/{cid}.jpg")
+    def app_frame(cid: str, request: Request, w: int = 640):
+        u = _device(request)
+        if not u.can("live") or not u.cam_ok(cid):
+            raise HTTPException(403)
+        wk = ctx.workers.get(cid)
+        data = wk.latest_jpeg(annotate=False, max_w=max(160, min(w, 1280)), quality=75) if wk else None
+        if data is None:
+            raise HTTPException(503, "Noch kein Bild")
+        return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/app/alarm")
+    def app_alarm(request: Request):
+        u = _device(request)
+        st = ctx.alarm.state() if ctx.alarm else {"armed": True, "mode": "always"}
+        return {**st, "can_arm": u.can("arm")}
+
+    @app.post("/api/app/alarm")
+    async def app_alarm_set(request: Request):
+        u = _device(request)
+        if not u.can("arm"):
+            raise HTTPException(403, "Keine Berechtigung zum Scharf-/Unscharfschalten")
+        if not ctx.alarm:
+            raise HTTPException(409)
+        body = await request.json()
+        armed = (not ctx.alarm.state().get("armed")) if body.get("toggle") else bool(body.get("armed"))
+        st = await asyncio.to_thread(ctx.alarm.set, armed)
+        return {**st, "can_arm": True}
+
     @app.get("/api/push/firebase")
     async def firebase_info(request: Request):
         return {**push.fcm.info(), "relay": await asyncio.to_thread(push.relay_info)}

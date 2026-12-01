@@ -213,7 +213,7 @@ async function tabCameras(el) {
 function newCamera(name = '') {
   return { name, main: '', sub: null, detect: { stream: 'sub', width: null, height: null, fps: 5, enabled: true },
     hwaccel: 'cuda', faces: true, record: true, record_mode: 'default', events_days: null, continuous_days: null,
-    live_transcode: 'auto', objects: null, zones: {}, lines: {}, require_zone: false, plates: false, masks: [],
+    live_transcode: 'auto', objects: null, zones: {}, lines: {}, require_zone: false, plates: false, masks: [], privacy: [], tamper: true, sounds: [],
     doorbell: false, ptz: newPtz(), motion: { threshold: 25, min_area: 0.002 } };
 }
 function newPtz() {
@@ -262,10 +262,14 @@ export function openCameraEditor(id, preset = null) {
       </section>
       <section><h3>Zonen, Linien & Masken</h3>
         <p class="muted" style="margin:0 0 10px">Eintrag links auswählen, dann ins Bild klicken, um Punkte zu setzen. Punkte lassen sich ziehen, Doppelklick entfernt einen Punkt.
-          <b>Zonen</b> markieren Bereiche (optional mit „Verweilen melden“), <b>Linien</b> melden das Überqueren (mit Richtung), <b>Masken</b> blenden Bereiche aus (Bäume, Straße, Zeitstempel).</p>
+          <b>Zonen</b> markieren Bereiche (optional mit „Verweilen melden“), <b>Linien</b> melden das Überqueren (mit Richtung), <b>Masken</b> blenden Bereiche für die Erkennung aus (Bäume, Straße, Zeitstempel), <b>Privatsphäre</b> schwärzt Bereiche in Bild und Aufnahme.</p>
         <div class="zone-editor" id="ze"></div>
         ${row('Nur Ereignisse in Zonen', toggle('require_zone', 'cam'), 'Objekte außerhalb aller Zonen (und ohne Linienüberquerung) lösen nichts aus')}
         ${row('Ignorierte Stellen', '<div id="c-ign" style="width:100%"></div>', 'per „Fehlalarm“ im Ereignis markiert – dort wird das Objekt nicht mehr erkannt')}
+      </section>
+      <section><h3>Sabotage & Geräusche</h3>
+        ${row('Sabotage-Erkennung', toggle('tamper', 'cam'), 'meldet, wenn die Kamera verdeckt, unscharf, verdreht oder ausgefallen ist')}
+        ${row('Geräusche erkennen', '<div id="c-snd" style="width:100%"></div>', S.meta.models.audio ? 'braucht eine Kamera mit Mikrofon und Ton im Stream' : 'Geräusch-Modell fehlt im Image')}
       </section>
       <section><h3>Türklingel</h3>
         ${row('Ist eine Türklingel', toggle('doorbell', 'cam'), 'Klingeln öffnet das Live-Bild in der App und schickt eine Push-Meldung (auch wenn unscharf)')}
@@ -316,6 +320,13 @@ export function openCameraEditor(id, preset = null) {
       <li><b>HTTP</b> (Klingel/Node-RED/Shelly): <code>${H.esc(location.origin)}/api/cameras/${H.esc(cid)}/ring?token=csp_…</code> (GET oder POST, Token unter Mein Konto → API-Tokens)</li>
       <li><b>MQTT</b> direkt: beliebige Nachricht auf <code>${H.esc(S.cfg.mqtt.topic_prefix || 'camspire')}/${H.esc(cid)}/ring</code></li></ul></div>` : '';
   };
+  cam.sounds ||= []; if (cam.tamper === undefined) cam.tamper = true; cam.privacy ||= [];
+  const sndBox = () => {
+    const box = H.$('#c-snd', card), names = S.meta.sound_names || {};
+    box.innerHTML = `<div class="chips">${Object.entries(names).map(([k, l]) => `<span class="chip ${cam.sounds.includes(k) ? 'on' : ''}" data-l="${k}">${H.esc(l)}</span>`).join('')}</div>`;
+    bindChips(box, cam.sounds, () => {});
+  };
+  sndBox();
   const ptzObjs = () => {
     const box = H.$('#c-ptz-objs', card);
     box.innerHTML = `<div class="chips">${['person', 'car', 'dog', 'cat'].map((l) => `<span class="chip ${cam.ptz.track_objects.includes(l) ? 'on' : ''}" data-l="${l}">${LABEL_DE[l]}</span>`).join('')}</div>`;
@@ -436,7 +447,7 @@ function zoneEditor(root, cam, imgUrl) {
   root.innerHTML = `
     <div class="ze-side">
       <div class="ze-list"></div>
-      <div class="ze-add"><button class="btn small" data-add="zone">${H.ICON.plus} Zone</button><button class="btn small" data-add="line">${H.ICON.plus} Linie</button><button class="btn small" data-add="mask">${H.ICON.plus} Maske</button></div>
+      <div class="ze-add"><button class="btn small" data-add="zone">${H.ICON.plus} Zone</button><button class="btn small" data-add="line">${H.ICON.plus} Linie</button><button class="btn small" data-add="mask">${H.ICON.plus} Maske</button><button class="btn small" data-add="privacy" title="wird in Live-Bild und Aufnahme geschwärzt">${H.ICON.plus} Privatsphäre</button></div>
     </div>
     <div class="ze-stage"><img alt=""><canvas></canvas><div class="ze-empty">Bild erscheint nach „Testen“ des Streams</div></div>`;
   const img = H.$('img', root), cv = H.$('canvas', root), ctx = cv.getContext('2d'), list = H.$('.ze-list', root);
@@ -446,19 +457,21 @@ function zoneEditor(root, cam, imgUrl) {
     ...Object.entries(cam.zones || {}).map(([name, z]) => ({ kind: 'zone', name, points: z.points.map((p) => [...p]), objects: [...(z.objects || [])], loiter: z.loiter_seconds || 0, packages: !!z.packages })),
     ...Object.entries(cam.lines || {}).map(([name, l]) => ({ kind: 'line', name, points: l.points.map((p) => [...p]), objects: [...(l.objects || [])], direction: l.direction || 'both' })),
     ...(cam.masks || []).map((m) => ({ kind: 'mask', points: m.map((p) => [...p]) })),
+    ...(cam.privacy || []).map((m) => ({ kind: 'privacy', points: m.map((p) => [...p]) })),
   ];
   let sel = items.length ? 0 : -1, drag = null;
   const commit = () => {
-    cam.zones = {}; cam.masks = []; cam.lines = {};
+    cam.zones = {}; cam.masks = []; cam.lines = {}; cam.privacy = [];
     items.forEach((it) => {
       const pts = it.points.map(([x, y]) => [Math.round(x * 1000) / 1000, Math.round(y * 1000) / 1000]);
       if (it.kind === 'line') { if (pts.length === 2) cam.lines[slug(it.name) || `linie_${Object.keys(cam.lines).length + 1}`] = { points: pts, direction: it.direction, objects: it.objects }; return; }
       if (pts.length < 3) return;
       if (it.kind === 'zone') cam.zones[slug(it.name) || `zone_${Object.keys(cam.zones).length + 1}`] = { points: pts, objects: it.objects, loiter_seconds: Number(it.loiter) || 0, packages: !!it.packages };
+      else if (it.kind === 'privacy') cam.privacy.push(pts);
       else cam.masks.push(pts);
     });
   };
-  const color = (i) => items[i].kind === 'mask' ? '#9aa3b8' : items[i].kind === 'line' ? LINE_COLOR : ZONE_COLORS[items.slice(0, i).filter((x) => x.kind === 'zone').length % ZONE_COLORS.length];
+  const color = (i) => items[i].kind === 'privacy' ? '#f87171' : items[i].kind === 'mask' ? '#9aa3b8' : items[i].kind === 'line' ? LINE_COLOR : ZONE_COLORS[items.slice(0, i).filter((x) => x.kind === 'zone').length % ZONE_COLORS.length];
   const arrow = (x1, y1, x2, y2, c) => {
     const a = Math.atan2(y2 - y1, x2 - x1);
     ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.strokeStyle = c; ctx.lineWidth = 2.5; ctx.stroke();
@@ -487,8 +500,8 @@ function zoneEditor(root, cam, imgUrl) {
       } else {
         ctx.beginPath(); it.points.forEach(([x, y], k) => (k ? ctx.lineTo(x * w, y * h) : ctx.moveTo(x * w, y * h)));
         ctx.closePath();
-        ctx.fillStyle = it.kind === 'mask' ? 'rgba(10,14,26,.6)' : c + '33'; ctx.fill();
-        ctx.lineWidth = i === sel ? 2.5 : 1.5; ctx.strokeStyle = c; ctx.setLineDash(it.kind === 'mask' ? [6, 4] : []); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = it.kind === 'privacy' ? 'rgba(0,0,0,.92)' : it.kind === 'mask' ? 'rgba(10,14,26,.6)' : c + '33'; ctx.fill();
+        ctx.lineWidth = i === sel ? 2.5 : 1.5; ctx.strokeStyle = c; ctx.setLineDash(it.kind === 'mask' || it.kind === 'privacy' ? [6, 4] : []); ctx.stroke(); ctx.setLineDash([]);
         if (it.kind === 'zone' && it.points.length) { ctx.font = '600 13px Inter, sans-serif'; ctx.fillStyle = c; ctx.fillText(it.name, it.points[0][0] * w + 8, it.points[0][1] * h + 18); }
       }
       if (i === sel) it.points.forEach(([x, y]) => { ctx.beginPath(); ctx.arc(x * w, y * h, 6, 0, 7); ctx.fillStyle = '#fff'; ctx.fill(); ctx.lineWidth = 2; ctx.strokeStyle = c; ctx.stroke(); });
@@ -499,12 +512,13 @@ function zoneEditor(root, cam, imgUrl) {
     list.innerHTML = items.length ? items.map((it, i) => `
       <div class="ze-item ${i === sel ? 'on' : ''}" data-i="${i}">
         <div class="ze-top"><i style="background:${color(i)}"></i>
-          ${it.kind !== 'mask' ? `<input type="text" value="${H.esc(it.name)}" data-name>` : '<span>Maske</span>'}
+          ${it.kind === 'mask' ? '<span>Maske</span>' : it.kind === 'privacy' ? '<span>Privatsphäre</span>' : `<input type="text" value="${H.esc(it.name)}" data-name>`}
           <span class="muted">${it.kind === 'line' ? `${it.points.length}/2` : it.points.length} Pkt.</span>
           <button class="btn icon small" data-clear title="Punkte löschen">↺</button><button class="btn icon small danger" data-del title="Entfernen">${H.ICON.trash}</button></div>
         ${it.kind === 'zone' && i === sel ? `${objChips(it)}
           <label class="ze-opt"><span class="muted">Verweilen melden nach</span><input type="number" min="0" max="3600" step="5" value="${it.loiter || ''}" placeholder="aus" data-loiter><span class="muted">s</span></label>
           <label class="ze-opt"><button type="button" class="switch small ${it.packages ? 'on' : ''}" data-pkg></button><span class="muted">Paket-Zone – abgelegte und weggenommene Pakete melden</span></label>` : ''}
+        ${it.kind === 'privacy' && i === sel ? '<div class="muted ze-hint">Dieser Bereich wird im Live-Bild, in Aufnahmen, Snapshots und für Home Assistant schwarz – z. B. Nachbargrundstück, Gehweg, Fenster gegenüber. Kostet etwas Grafikkarten-Leistung (Neukodierung).</div>' : ''}
         ${it.kind === 'line' && i === sel ? `<div class="muted ze-hint">Zwei Punkte setzen (A, dann B). Gemeldet wird, wenn ein Objekt die Linie überquert.</div>
           <label class="ze-opt"><select data-dir>${Object.entries(DIR_LABEL).map(([v, l]) => `<option value="${v}" ${it.direction === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
           ${objChips(it)}` : ''}
@@ -518,7 +532,7 @@ function zoneEditor(root, cam, imgUrl) {
       const lo = H.$('[data-loiter]', el); if (lo) lo.oninput = () => { it.loiter = Math.max(0, Number(lo.value) || 0); commit(); };
       const pk = H.$('[data-pkg]', el); if (pk) pk.onclick = () => { it.packages = !it.packages; pk.classList.toggle('on', it.packages); commit(); if (it.packages && !S.cfg.search?.enabled) H.toast('Hinweis: Die Paket-Erkennung nutzt die KI-Bildsuche – unter Erkennung → Freitextsuche einschalten'); };
       const dr = H.$('[data-dir]', el); if (dr) dr.onchange = () => { it.direction = dr.value; commit(); draw(); };
-      if (it.kind !== 'mask') bindChips(el, it.objects, commit);
+      if (it.kind !== 'mask' && it.kind !== 'privacy') bindChips(el, it.objects, commit);
     });
   };
   H.$$('[data-add]', root).forEach((b) => (b.onclick = () => {
@@ -526,7 +540,7 @@ function zoneEditor(root, cam, imgUrl) {
     const n = items.filter((x) => x.kind === kind).length + 1;
     if (kind === 'zone') items.push({ kind, name: n === 1 ? 'zone' : `zone_${n}`, points: [], objects: [], loiter: 0 });
     else if (kind === 'line') items.push({ kind, name: n === 1 ? 'linie' : `linie_${n}`, points: [], objects: [], direction: 'both' });
-    else items.push({ kind, points: [] });
+    else items.push({ kind, points: [] });   // mask / privacy
     sel = items.length - 1; renderList(); draw();
   }));
   const pos = (e) => { const r = cv.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
@@ -535,7 +549,7 @@ function zoneEditor(root, cam, imgUrl) {
     return items[sel].points.findIndex(([x, y]) => Math.hypot((x - p[0]) * r.width, (y - p[1]) * r.height) < 11);
   };
   cv.onpointerdown = (e) => {
-    if (sel < 0) { H.toast('Zuerst links „+ Zone“, „+ Linie“ oder „+ Maske“ wählen'); return; }
+    if (sel < 0) { H.toast('Zuerst links „+ Zone“, „+ Linie“, „+ Maske“ oder „+ Privatsphäre“ wählen'); return; }
     const p = pos(e); const k = near(p);
     if (k >= 0) { drag = k; cv.setPointerCapture(e.pointerId); return; }
     const it = items[sel], pts = it.points;
@@ -627,6 +641,41 @@ function tabDetect(el) {
     <div class="card form"><h3>Freitextsuche</h3>
       ${row('Suche nach Bildinhalt', toggle('search.enabled'), S.meta.models.search ? 'z. B. „roter Transporter“, „Person mit Rucksack“ – jedes Ereignisbild wird dafür einmal von der KI beschrieben (GPU)' : 'Such-Modelle fehlen im Image')}
     </div>
+    <div class="card form"><h3>Sabotage-Erkennung</h3>
+      <p class="muted" style="margin-top:0">Meldet, wenn eine Kamera blind ist: verdeckt oder zugesprüht, unscharf (Linse beschlagen/verschmiert), verdreht, ausgefallen – oder wenn die Aufnahme stockt. Pro Kamera im Kamera-Editor abschaltbar.</p>
+      ${row('Aktiv', toggle('tamper.enabled'))}
+      ${row('Melden nach', range('tamper.seconds', 5, 120, 5, 's'), 'so lange muss der Zustand anhalten (verdreht: mind. 30 s)')}
+      ${row('Kamera offline nach', range('tamper.offline_seconds', 30, 900, 30, 's'))}
+      ${row('Aufnahme-Lücke nach', range('tamper.gap_seconds', 60, 900, 30, 's'))}
+    </div>
+    <div class="card form"><h3>Geräusch-Erkennung</h3>
+      <p class="muted" style="margin-top:0">${S.meta.models.audio ? 'Hört über das Mikrofon der Kameras auf Glasbruch, Rauchmelder, Hundegebell, Schreie, Sirenen u. v. m. – KI auf der Grafikkarte. Welche Geräusche, stellst du pro Kamera im Kamera-Editor ein.' : '<span class="bad">Das Geräusch-Modell fehlt im Image.</span>'}</p>
+      ${row('Empfindlichkeit', range('sounds.min_score', 0.15, 0.8, 0.05, 'pct'), 'kleiner = empfindlicher, aber mehr Fehlalarme')}
+      ${row('Gleiches Geräusch erneut nach', range('sounds.cooldown', 10, 600, 10, 's'))}
+      <div id="d-snd"></div>
+    </div>
+    <div class="card form"><h3>KI-Beschreibung (lokales Sprachmodell)</h3>
+      <p class="muted" style="margin-top:0">Ein Bild-Sprachmodell auf deinem Server beschreibt jedes Ereignis in einem Satz, z. B. „Paketbote in gelber Jacke legt einen Karton vor die Tür“. Die Beschreibung erscheint am Ereignis, ist durchsuchbar, geht an Home Assistant und ersetzt still die Push-Meldung. Es geht nichts ins Internet.
+        Am einfachsten mit <a href="https://ollama.com" target="_blank" style="color:var(--accent)">Ollama</a> (z. B. <code>qwen2.5vl:7b</code> oder <code>gemma3:12b</code>).</p>
+      ${row('Aktiv', toggle('genai.enabled'))}
+      ${row('Server-Art', seg('genai.provider', [['ollama', 'Ollama'], ['openai', 'OpenAI-kompatibel']]), 'OpenAI-kompatibel: LM Studio, vLLM, LocalAI …')}
+      ${row('Adresse', text('genai.url', 'http://ollama:11434'), 'vom CamSpire-Container aus erreichbar, z. B. http://10.0.5.146:11434')}
+      ${row('Modell', `<div class="url">${text('genai.model', 'qwen2.5vl:7b')}<button class="btn small" id="g-models">Modelle laden</button></div><div class="chips" id="g-mlist" style="margin-top:6px"></div>`)}
+      <div id="g-key">${row('API-Schlüssel', text('genai.api_key', 'optional', 'password'))}</div>
+      ${row('Für', '<div id="g-groups"></div>', 'bei welchen Ereignissen')}
+      ${row('Push-Meldung ergänzen', toggle('genai.push_update'), 'ersetzt die Meldung still, sobald die Beschreibung fertig ist')}
+      ${row('Anweisung', `<textarea data-bind="genai.prompt" data-kind="str" data-obj="cfg" rows="3" style="width:100%"></textarea>`)}
+      ${row('', '<button class="btn small" id="g-test">Mit aktuellem Kamerabild testen</button> <span id="g-res" class="muted"></span>')}
+    </div>
+    <div class="card form"><h3>Tageszusammenfassung</h3>
+      <p class="muted" style="margin-top:0">Jeden Abend ein kurzer Clip mit den Höhepunkten des Tages – zu finden unter Ereignisse → „Tag im Überblick“.</p>
+      ${row('Automatisch erstellen', toggle('summary.enabled'))}
+      ${row('Uhrzeit', `<input type="time" data-bind="summary.time" data-kind="str" data-obj="cfg">`)}
+      ${row('Länge je Ereignis', range('summary.seconds', 2, 10, 0.5, 's'))}
+      ${row('Höchstens', `${num('summary.max_events', 5, 300)} <span class="muted">Ereignisse (Wichtiges zuerst)</span>`)}
+      ${row('Aufbewahren', `${num('summary.keep_days', 1, 365)} <span class="muted">Tage</span>`)}
+      ${row('Push-Meldung', toggle('summary.push'), 'wenn die Zusammenfassung fertig ist')}
+    </div>
     <div class="card form"><h3>Welche Objekte erkennen?</h3><div id="d-objs"></div></div>
     <div class="card form"><h3>Feinabstimmung pro Objekt</h3><p class="muted" style="margin-top:0">Höhere Sicherheit = weniger Fehlalarme. Mindestgröße in Pixeln (Breite × Höhe im Erkennungsbild) filtert z. B. weit entfernte Autos.</p><div id="d-filters"></div></div>`;
   bind(el, { cfg: c }, onChange);
@@ -650,6 +699,39 @@ function tabDetect(el) {
     }));
   };
   renderObjs(); renderFilters();
+  // KI-Beschreibung
+  const GG = [['person', 'Personen'], ['vehicle', 'Fahrzeuge'], ['animal', 'Tiere'], ['package', 'Pakete'], ['doorbell', 'Klingel'], ['sound', 'Geräusche']];
+  const gbox = H.$('#g-groups', el);
+  const drawG = () => {
+    gbox.innerHTML = `<div class="chips">${GG.map(([k, l]) => `<span class="chip ${c.genai.groups.includes(k) ? 'on' : ''}" data-g="${k}">${l}</span>`).join('')}</div>`;
+    H.$$('[data-g]', gbox).forEach((ch) => (ch.onclick = () => { const g = ch.dataset.g; const i = c.genai.groups.indexOf(g); i >= 0 ? c.genai.groups.splice(i, 1) : c.genai.groups.push(g); onChange(); drawG(); }));
+  };
+  drawG();
+  const keyRow = () => { H.$('#g-key', el).hidden = c.genai.provider !== 'openai'; };
+  keyRow(); H.$$('[data-bind="genai.provider"] button', el).forEach((b) => b.addEventListener('click', () => setTimeout(keyRow)));
+  H.$('#g-models', el).onclick = async (e) => {
+    e.target.disabled = true;
+    try {
+      const r = await H.api(`/api/genai/models?provider=${encodeURIComponent(c.genai.provider)}&url=${encodeURIComponent(c.genai.url)}`);
+      const box = H.$('#g-mlist', el);
+      box.innerHTML = r.models.length ? r.models.map((m) => `<span class="chip" data-m="${H.esc(m)}">${H.esc(m)}</span>`).join('') : '<span class="muted">Keine Modelle – auf dem Server z. B. <code>ollama pull qwen2.5vl:7b</code></span>';
+      H.$$('[data-m]', box).forEach((ch) => (ch.onclick = () => { c.genai.model = ch.dataset.m; H.$('[data-bind="genai.model"]', el).value = ch.dataset.m; onChange(); }));
+    } catch (x) { H.toast(`<span class="bad">${H.esc(x.message)}</span>`); }
+    e.target.disabled = false;
+  };
+  H.$('#g-test', el).onclick = async (e) => {
+    const res = H.$('#g-res', el); e.target.disabled = true; res.textContent = 'frage das Modell … (beim ersten Mal lädt es, das kann dauern)';
+    try { const r = await H.api('/api/genai/test', { method: 'POST', json: { ...c.genai } }); res.innerHTML = `<b style="color:var(--text)">„${H.esc(r.text)}“</b> <span class="muted">(${(r.ms / 1000).toFixed(1)} s, ${H.esc(r.camera)})</span>`; }
+    catch (x) { res.innerHTML = `<span class="bad">${H.esc(x.message)}</span>`; }
+    e.target.disabled = false;
+  };
+  // Geräusch-Status
+  H.api('/api/extras').then((x) => {
+    const s = x.sounds || {}, box = H.$('#d-snd', el); if (!box) return;
+    const cams = Object.entries(s.cameras || {});
+    box.innerHTML = s.error ? `<div class="storage-status bad">${H.esc(s.error)}</div>` : cams.length
+      ? `<div class="list">${cams.map(([id, v]) => `<div class="li"><div><b>${H.esc(c.cameras[id]?.name || id)}</b><small>${H.esc(v.state)}${v.top?.length ? ' · hört gerade: ' + v.top.map(([l, sc]) => `${H.esc(l)} ${Math.round(sc * 100)} %`).join(', ') : ''}</small></div></div>`).join('')}</div>` : '';
+  }).catch(() => {});
 }
 
 // ---------------------------------------------------------------- Alarm & Kennzeichen

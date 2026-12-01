@@ -25,13 +25,49 @@ FAST_FFMPEG = {
 }
 
 
+PRIVACY_DIR = Path("/tmp/camspire-privacy")
+
+
+def write_privacy_mask(cid: str, polys: list) -> Path:
+    """Masken als JSON ablegen – privacy_run.py zeichnet daraus beim Start das PNG in Stream-Größe.
+    Der Dateiname enthält einen Hash: geänderte Masken = geänderte Quelle -> go2rtc startet den Stream neu."""
+    import hashlib
+    import json
+    PRIVACY_DIR.mkdir(parents=True, exist_ok=True)
+    h = hashlib.sha1(repr(polys).encode()).hexdigest()[:10]
+    for old in PRIVACY_DIR.glob(f"{cid}-*"):
+        if not old.name.startswith(f"{cid}-{h}"):
+            old.unlink(missing_ok=True)
+    path = PRIVACY_DIR / f"{cid}-{h}.json"
+    path.write_text(json.dumps(polys))
+    return path
+
+
+def privacy_source(raw: str, spec: Path, cuda: bool) -> str:
+    """go2rtc-Quelle: Rohstream lesen, Masken einbrennen, neu kodieren (NVENC) und zurück an go2rtc geben.
+    Alles, was CamSpire nutzt (Live, Aufnahme, Erkennung, Home Assistant), sieht nur das geschwärzte Bild."""
+    import sys
+    script = Path(__file__).with_name("privacy_run.py")
+    return f"exec:{sys.executable} {script} rtsp://127.0.0.1:8554/{raw} {spec} {'cuda' if cuda else 'cpu'} {{output}}"
+
+
 def build_config(cfg: Config) -> dict:
     streams: dict[str, list[str]] = {}
     preload: dict[str, str] = {}
     for cid, cam in cfg.cameras.items():
-        streams[cid] = [cam.main]
-        if cam.sub:
-            streams[f"{cid}_sub"] = [cam.sub]
+        privacy = [p for p in cam.privacy if len(p) >= 3]
+        if privacy:
+            mask = write_privacy_mask(cid, privacy)
+            cuda = cam.hwaccel == "cuda"
+            streams[f"{cid}_raw"] = [cam.main]
+            streams[cid] = [privacy_source(f"{cid}_raw", mask, cuda)]
+            if cam.sub:
+                streams[f"{cid}_sub_raw"] = [cam.sub]
+                streams[f"{cid}_sub"] = [privacy_source(f"{cid}_sub_raw", mask, cuda)]
+        else:
+            streams[cid] = [cam.main]
+            if cam.sub:
+                streams[f"{cid}_sub"] = [cam.sub]
         if cam.live_transcode != "off":
             # H.264-Variante fürs Live-Bild (Browser können H.265 oft nicht). go2rtc startet die
             # Umwandlung nur, wenn jemand zuschaut – per NVENC auf der Grafikkarte.

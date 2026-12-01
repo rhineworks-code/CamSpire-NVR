@@ -104,6 +104,32 @@
             </intent-filter>
         </service>
         <receiver android:name=".ActionReceiver" android:exported="false" />
+
+        <!-- Widget: Kamerabild auf dem Startbildschirm -->
+        <receiver android:name=".CamWidget" android:exported="false" android:label="CamSpire Kamera">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+        <activity android:name=".WidgetConfig" android:exported="true" android:theme="@style/SetupTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Schnellkachel: scharf / unscharf -->
+        <service
+            android:name=".ArmTile"
+            android:exported="true"
+            android:icon="@drawable/ic_shield"
+            android:label="CamSpire"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data android:name="android.service.quicksettings.ACTIVE_TILE" android:value="false" />
+        </service>
         <meta-data android:name="com.google.firebase.messaging.default_notification_channel_id" android:value="events" />
         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notification" />
 

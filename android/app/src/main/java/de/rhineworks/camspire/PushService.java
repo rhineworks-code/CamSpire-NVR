@@ -36,6 +36,7 @@ public class PushService extends FirebaseMessagingService {
             if (d == null) return;                   // unbekannter Schlüssel (z. B. alte Kopplung) – verwerfen
         }
         Notifications.show(this, d);
+        if (!"1".equals(d.get("silent"))) CamWidget.refreshAll(this);
     }
 
     @Override

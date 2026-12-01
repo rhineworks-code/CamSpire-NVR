@@ -192,6 +192,53 @@ class SearchCfg(BaseModel):
     enabled: bool = True          # Freitextsuche (KI-Bildbeschreibung je Ereignis)
 
 
+class TamperCfg(BaseModel):
+    """Sabotage-Erkennung: Kamera verdeckt, unscharf, verdreht, ausgefallen oder Aufnahme-Lücke."""
+    enabled: bool = True
+    seconds: int = 20             # so lange muss der Zustand anhalten
+    offline_seconds: int = 90     # Kamera nicht erreichbar
+    gap_seconds: int = 120        # Aufnahme schreibt keine Segmente mehr
+
+
+SOUND_NAMES = {
+    "glass": "Glasbruch", "smoke_alarm": "Rauchmelder", "dog": "Hundegebell", "scream": "Schrei",
+    "siren": "Sirene", "baby": "Babyweinen", "gunshot": "Schuss/Knall", "car_alarm": "Autoalarm",
+    "doorbell_sound": "Klingelton", "knock": "Klopfen",
+}
+
+
+class SoundsCfg(BaseModel):
+    """Geräusch-Erkennung (PANNs/AudioSet, auf der Grafikkarte) – je Kamera unter „sounds“ einschalten."""
+    min_score: float = 0.35       # Grund-Empfindlichkeit (je Geräusch intern angepasst)
+    cooldown: int = 60            # gleiches Geräusch derselben Kamera frühestens nach … s erneut
+
+
+class GenAiCfg(BaseModel):
+    """KI-Beschreibung von Ereignissen mit einem lokalen Bild-Sprachmodell (Ollama oder OpenAI-kompatibel)."""
+    enabled: bool = False
+    provider: Literal["ollama", "openai"] = "ollama"
+    url: str = "http://ollama:11434"
+    model: str = "qwen2.5vl:7b"
+    api_key: str = ""
+    prompt: str = ("Beschreibe in einem kurzen deutschen Satz (höchstens 20 Wörter), was auf diesem Bild einer "
+                   "Überwachungskamera passiert. Nenne Personen, Fahrzeuge, Tiere, Kleidung, Farben und was sie tun. "
+                   "Keine Einleitung, keine Vermutungen über Namen.")
+    groups: list[str] = Field(default_factory=lambda: ["person", "vehicle", "animal", "package", "doorbell"])
+    push_update: bool = True      # Push-Meldung durch die Beschreibung ersetzen, sobald sie fertig ist
+    timeout: int = 60
+
+
+class SummaryCfg(BaseModel):
+    """Tageszusammenfassung: Höhepunkte aller Ereignisse eines Tages als kurzer Clip."""
+    enabled: bool = True
+    time: str = "23:30"           # automatisch erstellen um …
+    seconds: float = 4.0          # Länge je Ereignis
+    max_events: int = 60
+    groups: list[str] = Field(default_factory=lambda: ["person", "vehicle", "animal", "package", "doorbell", "sound", "tamper"])
+    keep_days: int = 30
+    push: bool = True
+
+
 class IgnoreCfg(BaseModel):
     """Als Fehlalarm markierte Stelle: dort wird dieses Objekt nicht mehr erkannt."""
     label: str
@@ -233,6 +280,9 @@ class CameraCfg(BaseModel):
     doorbell: bool = False          # Türklingel: Klingeln per HTTP/MQTT/Home Assistant
     ptz: PtzCfg = Field(default_factory=PtzCfg)
     masks: list[list[Point]] = Field(default_factory=list)
+    privacy: list[list[Point]] = Field(default_factory=list)   # Privatsphäre-Masken: in Live-Bild UND Aufnahme geschwärzt
+    tamper: bool = True             # Sabotage-Erkennung für diese Kamera
+    sounds: list[str] = Field(default_factory=list)            # Geräusch-Erkennung (leer = aus), siehe SOUND_NAMES
     ignore: list[IgnoreCfg] = Field(default_factory=list)
     motion: MotionCfg = Field(default_factory=MotionCfg)
 
@@ -263,6 +313,10 @@ class Config(BaseModel):
     plates: PlatesCfg = Field(default_factory=PlatesCfg)
     search: SearchCfg = Field(default_factory=SearchCfg)
     archive: ArchiveCfg = Field(default_factory=ArchiveCfg)
+    tamper: TamperCfg = Field(default_factory=TamperCfg)
+    sounds: SoundsCfg = Field(default_factory=SoundsCfg)
+    genai: GenAiCfg = Field(default_factory=GenAiCfg)
+    summary: SummaryCfg = Field(default_factory=SummaryCfg)
     cameras: dict[str, CameraCfg] = Field(default_factory=dict)
     go2rtc: dict[str, Any] = Field(default_factory=dict)
 
@@ -369,6 +423,8 @@ def public_config(cfg: Config) -> dict[str, Any]:
     for c in d.get("cameras", {}).values():
         if (c.get("ptz") or {}).get("password"):
             c["ptz"]["password"] = SECRET
+    if (d.get("genai") or {}).get("api_key"):
+        d["genai"]["api_key"] = SECRET
     return d
 
 
@@ -377,6 +433,9 @@ def merge_secrets(raw: dict[str, Any], old: Config) -> dict[str, Any]:
         part = raw.get(sec) or {}
         if part.get("password") == SECRET:
             part["password"] = getattr(old, sec).password
+    g = raw.get("genai") or {}
+    if g.get("api_key") == SECRET:
+        g["api_key"] = old.genai.api_key
     for cid, c in (raw.get("cameras") or {}).items():
         ptz = (c or {}).get("ptz") or {}
         if ptz.get("password") == SECRET:

@@ -65,6 +65,7 @@ class CameraWorker:
         self.plates = None              # PlateReader (gesetzt vom Context)
         self.ptz = None                 # PtzController
         self.packages = None            # PackageWatcher
+        self.tamper = None              # TamperWatch
         self.masks_px: list[np.ndarray] = []
         self.hwaccel = cam.hwaccel == "cuda"
         self.hw_failures = 0
@@ -206,6 +207,11 @@ class CameraWorker:
         self._did_detect = False
         assert self.motion is not None
         self.motion_active = self.motion.detect(frame)
+        if self.tamper is not None:
+            try:
+                self.tamper.feed(frame, ts, self.motion_active)
+            except Exception:
+                log.exception("[%s] Sabotage-Prüfung", self.cam.id)
         if not self.enabled or self.detector is None:
             if self.tracker.tracks:
                 ended, self.tracker.tracks = self.tracker.tracks, []
