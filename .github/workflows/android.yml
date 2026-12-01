@@ -64,6 +64,19 @@ jobs:
           fi
           ls -la CamSpire.apk
 
+      - name: Versionsinfo für das App-Update
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          msg = (os.environ.get("MSG") or "").split("\n")[0][:200]
+          json.dump({"versionCode": int(os.environ["GITHUB_RUN_NUMBER"]), "versionName": "1." + os.environ["GITHUB_RUN_NUMBER"],
+                     "apk": "CamSpire.apk", "notes": msg, "size": os.path.getsize("CamSpire.apk")},
+                    open("version.json", "w"), ensure_ascii=False)
+          print(open("version.json").read())
+          PY
+
       - name: Als Download bereitstellen
         if: steps.ks.outputs.signed == 'true'
         uses: softprops/action-gh-release@v2
@@ -74,7 +87,9 @@ jobs:
             CamSpire Companion-App (Version 1.${{ github.run_number }}).
             Auf dem Handy installieren, beim ersten Start die Adresse deines CamSpire-Servers eintragen.
             Updates einfach drüberinstallieren.
-          files: CamSpire.apk
+          files: |
+            CamSpire.apk
+            version.json
           make_latest: false
 
       - uses: actions/upload-artifact@v4

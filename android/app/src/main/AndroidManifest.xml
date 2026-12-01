@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Klingel: Vollbild-Meldung über dem Sperrbildschirm (muss ggf. in den Android-Einstellungen erlaubt werden) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <!-- App-Update: neue APK selbst installieren -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>
@@ -74,6 +76,24 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="camspire" android:host="register" />
+            </intent-filter>
+        </activity>
+
+        <!-- App-Update prüfen / installieren (camspire://update, Verknüpfung, Benachrichtigung) -->
+        <activity
+            android:name=".AppUpdate"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="camspire" android:host="update" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="de.rhineworks.camspire.UPDATE" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
 

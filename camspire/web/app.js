@@ -1,7 +1,7 @@
 // CamSpire NVR – Web-Oberfläche (ohne Build-Schritt, reines ES-Modul)
 import { settingsPage } from './settings.js';
 import { historyPage } from './history.js';
-import { initAccount, logout, registerSW, renderAuthScreen } from './account.js';
+import { initAccount, logout, registerSW, renderAuthScreen, isAndroidApp, appUpdateUrl } from './account.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const main = $('#main');
@@ -755,7 +755,8 @@ async function updateCard(box, u) {
     ${!u.configured ? '<p style="color:var(--muted);margin:10px 0 0">Der Updater ist noch nicht eingerichtet: einmalig <code>./update.sh</code> auf dem Server ausführen.</p>' : ''}
     <div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
       ${u.available ? `<button class="btn primary" id="upd-apply" ${u.configured ? '' : 'disabled'}>Jetzt einspielen</button>` : ''}
-      <button class="btn" id="upd-check">Nach Updates suchen</button></div></div>`;
+      <button class="btn" id="upd-check">Nach Updates suchen</button>
+      ${isAndroidApp() ? `<a class="btn" href="${appUpdateUrl}">App auf Updates prüfen</a>` : ''}</div></div>`;
   $('#upd-check', box).onclick = async (ev) => {
     ev.currentTarget.disabled = true;
     try { const r = await api('/api/update/check', { method: 'POST' }); toast(r.error ? esc(r.error) : r.available ? 'Update verfügbar!' : 'Keine neue Version'); updateCard(box, r); }
