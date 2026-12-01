@@ -128,8 +128,9 @@ unter **Releases → „CamSpire Android-App“** bereit:
   `ANDROID_KEYSTORE_B64` (Signaturschlüssel, Base64) und `ANDROID_KEYSTORE_PASSWORD`. Ohne diese Secrets baut
   GitHub nur eine Test-APK (Artefakt des Laufs).
 * **Updates:** In der App unter *Mein Konto → App* bzw. *System → Version & Updates* „App auf Updates prüfen“
-  (oder lange aufs App-Symbol drücken → „Nach App-Update suchen“). Die App lädt die neue Version und startet die
-  Installation; einmalig muss „Installation aus dieser Quelle zulassen“ für CamSpire erlaubt werden. Zusätzlich
+  (oder lange aufs App-Symbol drücken → „Nach App-Update suchen“). Bei neuer Version lädt der Browser die APK,
+  danach die Datei öffnen und „Aktualisieren“ tippen. (Die App installiert bewusst nicht selbst – das stuft
+  Google Play Protect als gefährlich ein.) Zusätzlich
   prüft die App beim Start alle 12 Stunden selbst und meldet sich mit einer Benachrichtigung.
 
 ### Benachrichtigungen in der App
