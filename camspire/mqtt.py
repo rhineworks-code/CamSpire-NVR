@@ -189,6 +189,20 @@ class Mqtt:
                 "name": "Letztes Kennzeichen", "unique_id": f"camspire_{cid}_plate", "device": dev,
                 "availability": avail, "state_topic": f"{self.p}/{cid}/plate",
                 "json_attributes_topic": f"{self.p}/{cid}/plate/attributes", "icon": "mdi:card-text-outline"}))
+        if cam.tamper or all_zones:
+            items.append((f"{dp}/binary_sensor/camspire_{cid}_tamper/config", {
+                "name": "Sabotage", "unique_id": f"camspire_{cid}_tamper", "device": dev, "availability": avail,
+                "state_topic": f"{self.p}/{cid}/tamper", "device_class": "tamper",
+                "json_attributes_topic": f"{self.p}/{cid}/tamper/attributes", "icon": "mdi:cctv-off"}))
+        if cam.sounds or all_zones:
+            from .config import SOUND_NAMES
+            items.append((f"{dp}/event/camspire_{cid}_sound/config", {
+                "name": "Geräusch", "unique_id": f"camspire_{cid}_sound", "device": dev, "availability": avail,
+                "state_topic": f"{self.p}/{cid}/sound", "event_types": list(SOUND_NAMES), "icon": "mdi:waveform"}))
+        items.append((f"{dp}/sensor/camspire_{cid}_description/config", {
+            "name": "Letzte KI-Beschreibung", "unique_id": f"camspire_{cid}_description", "device": dev,
+            "availability": avail, "state_topic": f"{self.p}/{cid}/description",
+            "json_attributes_topic": f"{self.p}/{cid}/description/attributes", "icon": "mdi:text-box-outline"}))
         items.append((f"{dp}/switch/camspire_{cid}_detect/config", {
             "name": "Erkennung", "unique_id": f"camspire_{cid}_detect", "device": dev, "availability": avail,
             "command_topic": f"{self.p}/{cid}/detect/set", "state_topic": f"{self.p}/{cid}/detect/state",
@@ -254,6 +268,19 @@ class Mqtt:
         self._pub(f"{self.p}/{cam}/package/{zone}/event", {
             "event_type": "delivered" if label == "package" else "taken", "event_id": ev.get("id"),
             "name": ev.get("sub_label")})
+
+    def tamper(self, cam: str, active: list[str]) -> None:
+        from .tamper import REASONS
+        self._pub(f"{self.p}/{cam}/tamper", "ON" if active else "OFF", retain=True)
+        self._pub(f"{self.p}/{cam}/tamper/attributes", {"reasons": [REASONS[a] for a in active], "codes": active}, retain=True)
+
+    def sound(self, cam: str, kind: str, score: float, ev: dict) -> None:
+        self._pub(f"{self.p}/{cam}/sound", {"event_type": kind, "score": round(score, 3), "event_id": ev.get("id")})
+
+    def description(self, cam: str, text: str, ev: dict) -> None:
+        self._pub(f"{self.p}/{cam}/description", text[:250], retain=True)
+        self._pub(f"{self.p}/{cam}/description/attributes", {"event_id": ev.get("id"), "label": ev.get("label"),
+                                                              "time": time.strftime("%Y-%m-%dT%H:%M:%S")}, retain=True)
 
     def armed_state(self, on: bool) -> None:
         self._pub(f"{self.p}/armed/state", "ON" if on else "OFF", retain=True)

@@ -1,5 +1,5 @@
 // CamSpire NVR – Service Worker: App-Installation, Offline-Grundgerüst, Push-Benachrichtigungen
-const VERSION = 'camspire-v1.12.1';
+const VERSION = 'camspire-v1.13.0';
 const SHELL = ['/', '/static/style.css', '/static/app.js', '/static/settings.js', '/static/history.js', '/static/account.js', '/static/lock.js',
   '/static/icon.svg', '/static/icons/icon-192.png', '/static/icons/badge-96.png'];
 
@@ -36,7 +36,8 @@ self.addEventListener('push', (e) => {
     icon: '/static/icons/icon-192.png',
     badge: '/static/icons/badge-96.png',
     tag: d.tag || undefined,
-    renotify: !!d.tag,
+    renotify: !!d.tag && !d.silent,        // KI-Beschreibung ersetzt die Meldung still
+    silent: !!d.silent,
     timestamp: d.ts ? d.ts * 1000 : Date.now(),
     data: { url: d.url || '/', mute: d.mute || null },
     vibrate: Array.isArray(d.vibrate) ? d.vibrate : [120, 60, 120],

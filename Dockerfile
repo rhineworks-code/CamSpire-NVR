@@ -37,6 +37,15 @@ RUN python /tmp/export_clip.py /clip \
  && mv /clip/clip_tok/tokenizer.json /clip/clip_tokenizer.json \
  && rm -rf /clip/clip_tok /clip/clip_text_fp32* /root/.cache && ls -la
 
+# ---------- Stage 1c: Geräusch-Erkennung – PANNs Cnn14 (AudioSet) -> ONNX ------------------------------
+# Schlägt der Export fehl (z. B. Zenodo nicht erreichbar), läuft CamSpire ohne Geräusch-Erkennung weiter.
+FROM python:3.12-slim AS audio
+RUN pip install --no-cache-dir torch --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir panns-inference onnx onnxruntime
+COPY tools/export_audio.py /tmp/export_audio.py
+RUN mkdir -p /audio/audio && (python /tmp/export_audio.py /audio || echo "WARNUNG: Geräusch-Modell nicht gebaut") \
+ && rm -rf /root/.cache && ls -la /audio/audio
+
 # ---------- Stage 2: Laufzeit-Image ----------------------------------------
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 \
@@ -50,7 +59,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 # ffmpeg mit NVDEC/CUDA (BtbN-Build) + go2rtc
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        ca-certificates curl xz-utils tzdata libgl1 libglib2.0-0 cifs-utils nfs-common \
+        ca-certificates curl xz-utils tzdata libgl1 libglib2.0-0 cifs-utils nfs-common fonts-dejavu-core \
  && curl -fsSL https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz \
       | tar -xJ -C /tmp \
  && mv /tmp/ffmpeg-*/bin/ffmpeg /tmp/ffmpeg-*/bin/ffprobe /usr/local/bin/ && rm -rf /tmp/ffmpeg-* \
@@ -64,6 +73,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY --from=models /models /models
 COPY --from=clip /clip /models
+COPY --from=audio /audio /models
 COPY camspire ./camspire
 
 EXPOSE 5080 1984 8554 8555/tcp 8555/udp

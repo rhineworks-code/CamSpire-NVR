@@ -56,6 +56,7 @@ class EventManager:
         self.counts: dict[str, dict[str, int]] = {}
         self.push = None
         self.search = None
+        self.genai = None
 
     # ------------------------------------------------------------------ pro Frame
     def process(self, cam: str, tracks: list[Track], ended: list[Track], frame: np.ndarray, ts: float) -> None:
@@ -146,6 +147,8 @@ class EventManager:
         self.db.upsert_event(p)
         if self.search:
             self.search.submit(p)
+        if self.genai:
+            self.genai.submit(p)
         if ev.camera in self.recorders:
             self.recorders[ev.camera].event_ended(ev.id, end_ts)
         self.hub.publish({"type": "event", "action": "end", "event": p})
@@ -266,6 +269,8 @@ class EventManager:
             self.mqtt.event("end", p)
         if self.search and thumb:
             self.search.submit(p)
+        if self.genai and grp not in ("tamper",):
+            self.genai.submit(p)
         if self.push:
             self.push.special(p)
         if getattr(self, "archive", None):

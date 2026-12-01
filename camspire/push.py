@@ -47,6 +47,8 @@ DEFAULT_PREFS = {"enabled": True, "cameras": None, "groups": ["person"], "faces"
                  "plates": "all",         # Fahrzeuge: all | unknown | known
                  "doorbell": True,        # Klingeln (auch wenn unscharf)
                  "packages": True,        # Paket abgelegt / weggenommen
+                 "tamper": True,          # Sabotage-Verdacht (immer)
+                 "sounds": True,          # Geräusche (Rauchmelder immer, sonst nur wenn scharf – wie Ereignisse)
                  "muted_until": 0}
 
 
@@ -62,6 +64,7 @@ class Push:
         self.q: "queue.Queue[tuple[float, dict]]" = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="push")
         self._last: dict[tuple, float] = {}
+        self._sent: dict[str, list[tuple[dict, dict]]] = {}   # Ereignis -> gesendete Meldungen (für KI-Beschreibung)
         self.sent = 0
         threading.Thread(target=self._loop, name="push", daemon=True).start()
 
@@ -188,7 +191,17 @@ class Push:
         sig = self.auth.sign(f"img:{ev['id']}", ttl=7 * 86400)
         base = {"image": f"/api/push/image/{ev['id']}?sig={sig}" if ev.get("snapshot") else None,
                 "event_id": ev["id"], "ts": ev["start_ts"]}
-        if ev["label"] == "doorbell":
+        if ev.get("grp") == "tamper":
+            pref = "tamper"
+            base.update(title=f"⚠️ {cam_name}: {ev.get('sub_label') or 'Sabotage-Verdacht'}", body=f"{when} · Kamera prüfen",
+                        tag=f"tamper-{cid}", url=f"/#/live?cam={cid}", channel="events")
+            actions = [{"action": "open", "title": "📹 Live ansehen"}, {"action": "mute", "title": "🔕 1 Std. stumm"}]
+        elif ev.get("grp") == "sound":
+            pref = "sounds"
+            base.update(title=f"🔊 {ev.get('sub_label') or 'Geräusch'} – {cam_name}", body=f"{when} · tippen für den Clip",
+                        tag=f"sound-{cid}", url=f"/#/events?ev={ev['id']}&play=1", channel="events")
+            actions = [{"action": "clip", "title": "▶ Clip ansehen"}, {"action": "mute", "title": "🔕 1 Std. stumm"}]
+        elif ev["label"] == "doorbell":
             pref = "doorbell"
             base.update(title=f"🔔 Es klingelt – {cam_name}", body=f"{when} · tippen für Live-Bild",
                         tag=f"ring-{cid}", url=f"/#/live?cam={cid}&ring=1", require_interaction=True,
@@ -202,9 +215,15 @@ class Push:
                         tag=f"pkg-{cid}", url=f"/#/events?ev={ev['id']}&play=1")
             actions = [{"action": "clip", "title": "▶ Clip ansehen"}, {"action": "mute", "title": "🔕 1 Std. stumm"}]
         now = time.time()
+        armed = self.ctx.alarm.armed() if getattr(self.ctx, "alarm", None) else True
         for s in self.db.query("SELECT * FROM push_subs"):
             p = {**DEFAULT_PREFS, **json.loads(s["prefs"] or "{}")}
-            if not p["enabled"] or not p.get(pref, True) or self._quiet(p) or now < float(p.get("muted_until") or 0):
+            if not p["enabled"] or not p.get(pref, True) or now < float(p.get("muted_until") or 0):
+                continue
+            urgent = pref == "tamper" or (pref == "sounds" and ev["label"] in ("smoke_alarm", "glass"))
+            if self._quiet(p) and not urgent:
+                continue
+            if pref == "sounds" and p.get("armed_only") and not armed and ev["label"] != "smoke_alarm":
                 continue
             if p["cameras"] is not None and cid not in p["cameras"]:
                 continue
@@ -212,7 +231,9 @@ class Push:
             if not user or not user.cam_ok(cid) or not (user.can("live") or user.can("events")):
                 continue
             msig = self.auth.sign(f"mute:{s['id']}", ttl=7 * 86400)
-            self.pool.submit(self._send, s, {**base, "actions": actions, "mute": f"/api/push/mute/{s['id']}?sig={msig}"})
+            payload = {**base, "actions": actions, "mute": f"/api/push/mute/{s['id']}?sig={msig}"}
+            self._remember(ev["id"], s, payload)
+            self.pool.submit(self._send, s, payload)
 
     def mute(self, sid: int, seconds: int = 3600) -> None:
         r = self.db.one("SELECT prefs FROM push_subs WHERE id=?", (sid,))
@@ -324,7 +345,21 @@ class Push:
             payload = {**base, "mute": f"/api/push/mute/{s['id']}?sig={msig}",
                        "actions": [{"action": "clip", "title": "▶ Clip ansehen"},
                                    {"action": "mute", "title": "🔕 1 Std. stumm"}]}
+            self._remember(ev["id"], s, payload)
             self.pool.submit(self._send, s, payload)
+
+    def _remember(self, eid: str, s: dict, payload: dict) -> None:
+        self._sent.setdefault(eid, []).append((s, payload))
+        while len(self._sent) > 300:
+            self._sent.pop(next(iter(self._sent)))
+
+    def describe(self, eid: str, text: str) -> int:
+        """KI-Beschreibung fertig: bereits gesendete Meldung still ersetzen (gleicher Tag, kein zweiter Ton)."""
+        sent = self._sent.pop(eid, [])
+        for s, payload in sent:
+            body = f"{text} · {payload.get('body', '')}".strip(" ·")
+            self.pool.submit(self._send, s, {**payload, "body": body, "silent": True})
+        return len(sent)
 
     def _send(self, s: dict, payload: dict) -> bool:
         if s["endpoint"].startswith("fcm:"):
@@ -394,6 +429,7 @@ class Push:
         data = {"title": payload.get("title"), "body": payload.get("body"), "tag": tag, "url": payload.get("url") or "/",
                 "image": payload.get("image"), "mute": payload.get("mute"), "channel": channel,
                 "event_id": payload.get("event_id"), "ts": str(payload.get("ts") or time.time()),
+                "silent": "1" if payload.get("silent") else None,
                 "actions": payload.get("actions") or []}
         sealed = self._seal(s.get("p256dh") or "", data)
         ttl = 600 if channel == "doorbell" else 3600
@@ -434,6 +470,20 @@ class Push:
             self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (f"{type(e).__name__}: {str(e)[:150]}", s["id"]))
             log.warning("Firebase-Push fehlgeschlagen: %s", e)
         return False
+
+    def broadcast(self, payload: dict, perm: str = "events", all_cams: bool = False) -> int:
+        """Hinweis an alle aktiven Geräte mit Berechtigung (z. B. Tageszusammenfassung)."""
+        n, now = 0, time.time()
+        for s in self.db.query("SELECT * FROM push_subs"):
+            p = {**DEFAULT_PREFS, **json.loads(s["prefs"] or "{}")}
+            if not p["enabled"] or self._quiet(p) or now < float(p.get("muted_until") or 0):
+                continue
+            user = self.auth.get(s["user_id"])
+            if not user or not user.can(perm) or (all_cams and not user.is_admin and user.cameras is not None):
+                continue
+            self.pool.submit(self._send, s, payload)
+            n += 1
+        return n
 
     def admins(self, payload: dict) -> int:
         """Hinweis an alle Geräte von Admins (z. B. „Update verfügbar“) – unabhängig von scharf/unscharf."""

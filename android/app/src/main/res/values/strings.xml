@@ -2,4 +2,5 @@
 <resources>
     <string name="shortcut_server">Server wechseln</string>
     <string name="shortcut_update">Nach App-Update suchen</string>
+    <string name="widget_desc">Aktuelles Bild einer Kamera</string>
 </resources>
