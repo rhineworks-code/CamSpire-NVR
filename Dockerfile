@@ -67,6 +67,11 @@ COPY --from=clip /clip /models
 COPY camspire ./camspire
 
 EXPOSE 5080 1984 8554 8555/tcp 8555/udp
+# Version (setzt GitHub Actions) – für „Nach Updates suchen“ in der App
+ARG GIT_SHA=dev
+ARG BUILD_DATE=
+ENV CAMSPIRE_SHA=$GIT_SHA CAMSPIRE_BUILD_DATE=$BUILD_DATE
+
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s \
   CMD curl -fs http://127.0.0.1:5080/api/health || exit 1
 CMD ["python", "-m", "camspire.main"]

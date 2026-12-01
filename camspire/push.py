@@ -372,6 +372,11 @@ class Push:
             log.warning("Firebase-Push fehlgeschlagen: %s", e)
         return False
 
+    def admins(self, payload: dict) -> int:
+        """Hinweis an alle Geräte von Admins (z. B. „Update verfügbar“) – unabhängig von scharf/unscharf."""
+        subs = self.db.query("SELECT s.* FROM push_subs s JOIN users u ON u.id=s.user_id WHERE u.role='admin' AND u.disabled=0")
+        return sum(1 for s in subs if self._send(s, payload))
+
     def test(self, uid: int, sid: int | None = None) -> dict[str, Any]:
         subs = self.db.query("SELECT * FROM push_subs WHERE user_id=?" + (" AND id=?" if sid else ""),
                              (uid, sid) if sid else (uid,))

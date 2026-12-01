@@ -676,7 +676,8 @@ async function updateUnknownBadge(n) {
 
 // ---------- System
 pages.system = async () => {
-  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn" id="clean">Jetzt aufräumen</button></div><div class="grid-sys" id="sys"></div>`;
+  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn" id="clean">Jetzt aufräumen</button></div><div id="upd"></div><div class="grid-sys" id="sys"></div>`;
+  if (state.me?.is_admin) updateCard($('#upd'));
   const summary = await api('/api/events/summary?days=7').catch(() => null);
   const render = (s) => {
     if (!s) return;
@@ -735,6 +736,56 @@ pages.system = async () => {
   return () => clearInterval(t);
 };
 
+// ---------- Version & Updates (nur Admin) – wie bei Abendkasse/NodeSpire: prüfen und per Updater einspielen
+const shortSha = (s) => (s && s !== 'dev' ? s.slice(0, 7) : s || '–');
+const fmtIso = (d) => (d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+function updateBadge(u) { const b = $('#nav-update'); if (b) { b.hidden = !u?.available; b.title = 'Update verfügbar'; } }
+async function updateCard(box, u) {
+  try { u = u || await api('/api/update'); } catch (e) { box.innerHTML = ''; return; }
+  updateBadge(u);
+  const cur = u.current, lat = u.latest;
+  box.innerHTML = `<div class="card upd-card${u.available ? ' has-update' : ''}"><h3>Version & Updates</h3>
+    <dl class="kv"><dt>Installiert</dt><dd>${esc(cur.version)} · <code>${esc(shortSha(cur.sha))}</code> ${esc(fmtIso(cur.date))}</dd>
+      <dt>Neueste</dt><dd>${lat ? `<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
+    ${u.error ? `<p style="color:var(--bad);margin:10px 0 0">Prüfung fehlgeschlagen: ${esc(u.error)}</p>` : ''}
+    ${cur.sha === 'dev' ? '<p style="color:var(--muted);margin:10px 0 0">Diese Version wurde lokal gebaut – ein Vergleich ist nicht möglich.</p>' : ''}
+    ${u.available ? `<p style="margin:12px 0 6px"><b>Was ist neu${lat.behind ? ` (${lat.behind} Änderungen)` : ''}:</b></p>
+        <ul class="upd-changes">${(lat.changes?.length ? lat.changes : [lat.message]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
+      : lat && cur.sha !== 'dev' ? '<p style="color:var(--ok);margin:12px 0 0">✓ Neueste Version installiert</p>' : ''}
+    ${!u.configured ? '<p style="color:var(--muted);margin:10px 0 0">Der Updater ist noch nicht eingerichtet: einmalig <code>./update.sh</code> auf dem Server ausführen.</p>' : ''}
+    <div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+      ${u.available ? `<button class="btn primary" id="upd-apply" ${u.configured ? '' : 'disabled'}>Jetzt einspielen</button>` : ''}
+      <button class="btn" id="upd-check">Nach Updates suchen</button></div></div>`;
+  $('#upd-check', box).onclick = async (ev) => {
+    ev.currentTarget.disabled = true;
+    try { const r = await api('/api/update/check', { method: 'POST' }); toast(r.error ? esc(r.error) : r.available ? 'Update verfügbar!' : 'Keine neue Version'); updateCard(box, r); }
+    catch (e) { toast(esc(e.message)); updateCard(box); }
+  };
+  const ap = $('#upd-apply', box);
+  if (ap) ap.onclick = () => applyUpdate(u);
+}
+async function applyUpdate(u) {
+  if (!confirm('Update jetzt einspielen?\n\nVorher werden Datenbank und Einstellungen gesichert. CamSpire ist etwa ein bis zwei Minuten nicht erreichbar, Aufnahmen pausieren so lange.')) return;
+  const from = u.current.sha;
+  const c = openModal('<div style="padding:32px;text-align:center"><div style="font-size:40px">⬆️</div><h2>Update wird eingespielt …</h2><p id="upd-msg" style="color:var(--muted)">Sicherung wird erstellt …</p></div>');
+  const msg = (t) => { const el = $('#upd-msg', c); if (el) el.textContent = t; };
+  try { const r = await api('/api/update/apply', { method: 'POST' }); msg(r.finished ? 'Updater fertig – prüfe die Version …' : 'Neues Image wird geladen und gestartet …'); }
+  catch (e) {
+    if (!/Failed to fetch|NetworkError|Load failed|Bad Gateway|Gateway|Service Unavailable/.test(e.message)) { closeModal(); toast(esc(e.message)); return; }
+    msg('CamSpire startet neu …');
+  }
+  const t0 = Date.now();
+  const poll = async () => {
+    try {
+      const v = await fetch('/api/health', { cache: 'no-store' }).then((r) => r.json());
+      if (v.sha && v.sha !== from) { msg(`Fertig – Version ${v.version}. Lade neu …`); setTimeout(() => location.reload(), 1000); return; }
+    } catch { msg('CamSpire startet neu …'); }
+    if (Date.now() - t0 > 300_000) { closeModal(); toast('Keine neue Version erkannt. Läuft der Updater? (docker logs camspire-updater)'); return; }
+    setTimeout(poll, 3000);
+  };
+  setTimeout(poll, 5000);
+}
+
 // ---------------------------------------------------------------- Modal & Router
 function openModal(html, wide = false) {
   const m = $('#modal'), c = $('#modal-card');
@@ -791,6 +842,7 @@ const pageAllowed = (pg) => (PAGE_PERM[pg] || []).length === 0 || PAGE_PERM[pg].
 
 function applyNav() {
   $$('.nav a[data-page]').forEach((a) => { a.hidden = !pageAllowed(a.dataset.page); });
+  if (state.me?.is_admin && !applyNav.upd) { applyNav.upd = true; api('/api/update').then(updateBadge).catch(() => {}); }
   const st = $('.nav a[data-page="settings"] span');
   if (st) { st.textContent = can('settings') ? 'Einstellungen' : 'Konto'; st.dataset.short = can('settings') ? 'Optionen' : 'Konto'; }
   const me = state.me;
