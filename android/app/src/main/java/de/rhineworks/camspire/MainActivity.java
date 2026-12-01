@@ -47,6 +47,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Notifications.channels(this);
         SharedPreferences p = prefs();
         String current = p.getString("server", null);
         boolean edit = ACTION_EDIT.equals(getIntent().getAction());
@@ -232,7 +233,7 @@ public class MainActivity extends Activity {
 
     private void open(String base) {
         Intent i = new Intent(this, ServerActivity.class);
-        i.setData(Uri.parse(base + "/"));
+        i.setData(Uri.parse(base + "/?app=android"));
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(i);
         finish();

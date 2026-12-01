@@ -342,6 +342,62 @@ def register(app: FastAPI, ctx, paths, db) -> None:
             return FileResponse(paths.media / r["snapshot"], media_type="image/jpeg")
         raise HTTPException(404)
 
+    # ------------------------------------------------------------------ Android-App (Firebase)
+    @app.post("/api/push/app/code")
+    async def push_app_code(request: Request):
+        """Startet die Kopplung: die Web-Oberfläche in der App öffnet danach camspire://register?code=…"""
+        body = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
+        if not push.fcm.enabled:
+            raise HTTPException(409, "Firebase ist auf dem Server noch nicht eingerichtet – ein Admin muss unter "
+                                     "Einstellungen → Benachrichtigungen den Firebase-Schlüssel hochladen")
+        me = _me(request)
+        code = push.app_code(me.id, str(body.get("name") or "Android-App"))
+        return {"code": code}
+
+    @app.post("/api/push/app/register")
+    async def push_app_register(request: Request):
+        """Von der App aufgerufen (ohne Anmeldung, mit Einmal-Code)."""
+        b = await request.json()
+        try:
+            return push.register_app(str(b.get("code") or ""), str(b.get("token") or ""), b.get("name"))
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/push/app/token")
+    async def push_app_token(request: Request):
+        b = await request.json()
+        try:
+            push.app_token(int(b.get("id") or 0), str(b.get("secret") or ""), str(b.get("token") or ""))
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        return {"ok": True}
+
+    @app.get("/api/push/firebase")
+    def firebase_info(request: Request):
+        return push.fcm.info()
+
+    @app.post("/api/push/firebase")
+    async def firebase_save(request: Request):
+        if not _me(request).can("settings"):
+            raise HTTPException(403)
+        raw = await request.body()
+        try:
+            return await asyncio.to_thread(push.fcm.save, raw)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except Exception as e:
+            push.fcm.remove()
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/push/firebase")
+    def firebase_delete(request: Request):
+        if not _me(request).can("settings"):
+            raise HTTPException(403)
+        push.fcm.remove()
+        return push.fcm.info()
+
     @app.post("/api/push/mute/{sid}")
     def push_mute(sid: int, sig: str = "", hours: float = 1):
         """Aus der Benachrichtigung heraus („1 Std. stumm“) – signierter Link, kein Login nötig."""

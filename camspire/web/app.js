@@ -73,6 +73,10 @@ function toast(html, onclick) {
 }
 
 // ---------------------------------------------------------------- State
+try {
+  if (new URLSearchParams(location.search).get('app') === 'android' || document.referrer.startsWith('android-app://de.rhineworks.camspire')) localStorage.setItem('camspire_app', 'android');
+} catch {}
+
 const state = { cams: [], counts: {}, stats: null, persons: [], page: null, eventsFilter: { camera: '', grp: '', person: '', q: '' }, alarm: null };
 const listeners = new Set();
 const faceToasted = new Set();

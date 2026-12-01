@@ -114,6 +114,23 @@ unter **Releases → „CamSpire Android-App“** bereit:
   GitHub nur eine Test-APK (Artefakt des Laufs).
 * Updates: neue APK einfach über die alte installieren.
 
+### Benachrichtigungen in der App (Firebase)
+
+Damit Meldungen als **„CamSpire“** erscheinen (statt „Chrome“), mit eigenen Kanälen **Klingel** (Klingelton,
+Vollbild über dem Sperrbildschirm), **Ereignisse** und **Pakete**, schickt der Server sie über Firebase Cloud
+Messaging direkt an die App. Einmalig einrichten:
+
+1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen und eine **Android-App** mit
+   dem Paketnamen `de.rhineworks.camspire` hinzufügen. `google-services.json` herunterladen.
+2. Den kompletten Inhalt als Repo-Secret **`FIREBASE_GOOGLE_SERVICES_JSON`** speichern und den Workflow
+   „Android-App bauen“ neu starten. Die neue APK installieren.
+3. Firebase-Konsole → Projekteinstellungen → **Dienstkonten** → „Neuen privaten Schlüssel generieren“. Die JSON-Datei
+   in CamSpire unter **Einstellungen → Alarm → Android-App: Benachrichtigungen** hochladen.
+4. In der App unter **Mein Konto → Benachrichtigungen** „Auf diesem Gerät aktivieren“ antippen – die App koppelt
+   sich selbst. Alte „Browser“-Einträge desselben Handys in der Geräteliste löschen.
+
+Die Meldungen enthalten nur Titel, Text und Verweise; Bilder lädt die App selbst von deinem Server.
+
 ## Verlauf (Wiedergabe mit Zeitachse)
 
 Unter **Verlauf** läuft rechts eine Zeitachse (oben = jetzt, nach unten älter):
@@ -262,8 +279,8 @@ Dann passiert Folgendes:
   wegwischt, vibriert länger und öffnet beim Antippen direkt das Live-Bild.
 * Ein Ereignis „Klingel“ mit Bild und Aufnahme wird angelegt.
 
-Hinweis: Ein Vollbild über dem Sperrbildschirm wie bei einem Anruf kann eine Web-App unter Android/iOS nicht
-anzeigen. Die Meldung ist deshalb so laut und dauerhaft wie möglich gestaltet.
+Hinweis: Ein Vollbild über dem Sperrbildschirm wie bei einem Anruf gibt es nur mit der Android-App und
+Firebase-Push (siehe „Benachrichtigungen in der App“). Im Browser ist die Meldung so laut und dauerhaft wie möglich.
 
 ## PTZ (schwenken, neigen, zoomen)
 

@@ -50,6 +50,9 @@ class Push:
         self.db.conn.executescript(SCHEMA)
         self.key_file = key_dir / "vapid_private.pem"
         self.vapid = self._load_keys()
+        from .fcm import Fcm
+        self.fcm = Fcm(key_dir / "firebase-service-account.json")
+        self._codes: dict[str, tuple[int, float, str]] = {}     # Kopplungs-Code -> (Benutzer, gültig bis, Gerätename)
         self.q: "queue.Queue[tuple[float, dict]]" = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="push")
         self._last: dict[tuple, float] = {}
@@ -93,7 +96,48 @@ class Push:
                              "ORDER BY created", (uid,))
         for r in rows:
             r["prefs"] = {**DEFAULT_PREFS, **json.loads(r["prefs"] or "{}")}
+            r["kind"] = "app" if r["endpoint"].startswith("fcm:") else "web"
+            if r["kind"] == "app":
+                r["endpoint"] = "fcm"          # Token nicht herausgeben
         return rows
+
+    # ------------------------------------------------------------------ Android-App (Firebase)
+    def app_code(self, uid: int, name: str) -> str:
+        """Einmal-Code, mit dem sich die App (die kein Anmelde-Cookie hat) für diesen Benutzer anmeldet."""
+        import secrets
+        now = time.time()
+        self._codes = {c: v for c, v in self._codes.items() if v[1] > now}
+        code = secrets.token_urlsafe(24)
+        self._codes[code] = (uid, now + 600, name[:80] or "Android-App")
+        return code
+
+    def register_app(self, code: str, token: str, name: str | None) -> dict:
+        import secrets
+        v = self._codes.pop(code, None)
+        if not v or v[1] < time.time():
+            raise PermissionError("Kopplungs-Code ungültig oder abgelaufen – in der App erneut „Aktivieren“ tippen")
+        if not token or len(token) > 4096:
+            raise ValueError("Ungültiger Firebase-Token")
+        uid, _, cname = v
+        secret = secrets.token_urlsafe(24)
+        endpoint = f"fcm:{token}"
+        old = self.db.one("SELECT id, prefs FROM push_subs WHERE endpoint=?", (endpoint,))
+        if old:
+            self.db.execute("UPDATE push_subs SET user_id=?, auth=?, name=? WHERE id=?", (uid, secret, (name or cname)[:80], old["id"]))
+            sid = old["id"]
+        else:
+            self.db.execute("INSERT INTO push_subs (user_id, endpoint, p256dh, auth, name, prefs, created) VALUES (?,?,?,?,?,?,?)",
+                            (uid, endpoint, "fcm", secret, (name or cname)[:80], json.dumps(DEFAULT_PREFS), time.time()))
+            sid = self.db.one("SELECT id FROM push_subs WHERE endpoint=?", (endpoint,))["id"]
+        log.info("Android-App gekoppelt (%s)", name or cname)
+        return {"id": int(sid), "secret": secret}
+
+    def app_token(self, sid: int, secret: str, token: str) -> None:
+        """Firebase erneuert Tokens gelegentlich – die App meldet den neuen."""
+        r = self.db.one("SELECT auth, endpoint FROM push_subs WHERE id=?", (sid,))
+        if not r or not r["endpoint"].startswith("fcm:") or r["auth"] != secret:
+            raise PermissionError("unbekanntes Gerät")
+        self.db.execute("UPDATE push_subs SET endpoint=? WHERE id=?", (f"fcm:{token}", sid))
 
     def update(self, uid: int, sid: int, prefs: dict | None, name: str | None) -> None:
         r = self.db.one("SELECT prefs FROM push_subs WHERE id=? AND user_id=?", (sid, uid))
@@ -273,6 +317,8 @@ class Push:
             self.pool.submit(self._send, s, payload)
 
     def _send(self, s: dict, payload: dict) -> bool:
+        if s["endpoint"].startswith("fcm:"):
+            return self._send_fcm(s, payload)
         from pywebpush import WebPushException, webpush
         info = {"endpoint": s["endpoint"], "keys": {"p256dh": s["p256dh"], "auth": s["auth"]}}
         try:
@@ -295,13 +341,44 @@ class Push:
             log.warning("Push fehlgeschlagen: %s", e)
         return False
 
+    def _send_fcm(self, s: dict, payload: dict) -> bool:
+        from .fcm import FcmError
+        if not self.fcm.enabled:
+            self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?",
+                            ("Firebase ist auf dem Server nicht eingerichtet (Einstellungen → Benachrichtigungen)", s["id"]))
+            return False
+        tag = payload.get("tag") or ""
+        channel = payload.get("channel") or ("doorbell" if tag.startswith("ring-") else
+                                              "packages" if tag.startswith("pkg-") else
+                                              "test" if tag == "test" else "events")
+        data = {"title": payload.get("title"), "body": payload.get("body"), "tag": tag, "url": payload.get("url") or "/",
+                "image": payload.get("image"), "mute": payload.get("mute"), "channel": channel,
+                "event_id": payload.get("event_id"), "ts": str(payload.get("ts") or time.time()),
+                "actions": payload.get("actions") or []}
+        try:
+            self.fcm.send(s["endpoint"][4:], data, high=True, ttl=600 if channel == "doorbell" else 3600)
+            self.db.execute("UPDATE push_subs SET last_ok=?, last_error=NULL WHERE id=?", (time.time(), s["id"]))
+            self.sent += 1
+            return True
+        except FcmError as e:
+            if e.unregistered:
+                log.info("App-Gerät abgemeldet – entfernt (%s)", s.get("name"))
+                self.db.execute("DELETE FROM push_subs WHERE id=?", (s["id"],))
+            else:
+                self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (str(e)[:200], s["id"]))
+                log.warning("Firebase-Push fehlgeschlagen: %s", e)
+        except Exception as e:
+            self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (f"{type(e).__name__}: {str(e)[:150]}", s["id"]))
+            log.warning("Firebase-Push fehlgeschlagen: %s", e)
+        return False
+
     def test(self, uid: int, sid: int | None = None) -> dict[str, Any]:
         subs = self.db.query("SELECT * FROM push_subs WHERE user_id=?" + (" AND id=?" if sid else ""),
                              (uid, sid) if sid else (uid,))
         if not subs:
             return {"ok": False, "message": "Auf diesem Gerät sind keine Benachrichtigungen aktiv"}
         payload = {"title": "CamSpire NVR", "body": "Test-Benachrichtigung – alles funktioniert ✓", "tag": "test", "url": "/"}
-        ok = sum(1 for s in subs if self._send(s, payload))
+        ok = sum(1 for s in subs if self._send(s, {**payload, "channel": "test"} if s["endpoint"].startswith("fcm:") else payload))
         msg = f"An {ok} von {len(subs)} Gerät(en) gesendet"
         if ok < len(subs):
             errs = [r["last_error"] for r in self.db.query(

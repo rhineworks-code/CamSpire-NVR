@@ -3,6 +3,26 @@
 plugins { id 'com.android.application' }
 
 def verCode = (System.getenv("VERSION_CODE") ?: "1").toInteger()
+
+// Firebase (Push): Werte aus google-services.json als Ressourcen – Firebase initialisiert sich damit selbst.
+// Die Datei kommt im GitHub-Build aus dem Secret FIREBASE_GOOGLE_SERVICES_JSON und liegt nie im Repository.
+def gsFile = file("google-services.json")
+def firebase = [:]
+if (gsFile.exists()) {
+    def gs = new groovy.json.JsonSlurper().parse(gsFile)
+    def client = gs.client.find { it.client_info.android_client_info.package_name == "de.rhineworks.camspire" }
+    if (client == null) throw new GradleException("google-services.json enthält keine App 'de.rhineworks.camspire'")
+    firebase = [
+        google_app_id       : client.client_info.mobilesdk_app_id,
+        gcm_defaultSenderId : gs.project_info.project_number,
+        google_api_key      : client.api_key[0].current_key,
+        project_id          : gs.project_info.project_id,
+        google_storage_bucket: gs.project_info.storage_bucket ?: "",
+    ]
+    println "Firebase: Projekt ${firebase.project_id}"
+} else {
+    println "Firebase: keine google-services.json – App-Push ist in diesem Build aus"
+}
 def verName = System.getenv("VERSION_NAME") ?: "1.0"
 
 android {
@@ -16,6 +36,7 @@ android {
         versionCode verCode
         versionName verName
         resValue "string", "app_name", "CamSpire"
+        firebase.each { k, v -> resValue "string", k, String.valueOf(v) }
     }
 
     def ks = file(System.getenv("KEYSTORE_FILE") ?: "release.p12")
@@ -44,4 +65,7 @@ android {
 
 dependencies {
     implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-messaging'
+    implementation 'androidx.core:core:1.13.1'
 }
