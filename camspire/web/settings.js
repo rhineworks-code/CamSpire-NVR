@@ -656,7 +656,7 @@ function tabDetect(el) {
     </div>
     <div class="card form"><h3>KI-Beschreibung (lokales Sprachmodell)</h3>
       <p class="muted" style="margin-top:0">Ein Bild-Sprachmodell auf deinem Server beschreibt jedes Ereignis in einem Satz, z. B. „Paketbote in gelber Jacke legt einen Karton vor die Tür“. Die Beschreibung erscheint am Ereignis, ist durchsuchbar, geht an Home Assistant und ersetzt still die Push-Meldung. Es geht nichts ins Internet.
-        Am einfachsten mit <a href="https://ollama.com" target="_blank" style="color:var(--accent)">Ollama</a> (z. B. <code>qwen2.5vl:7b</code> oder <code>gemma3:12b</code>).</p>
+        Am einfachsten mit <a href="https://ollama.com" target="_blank" style="color:var(--accent)">Ollama</a>. Das Modell muss komplett in den <b>freien</b> Grafikspeicher passen (CamSpire braucht selbst ca. 2 GB): bei 6–8 GB-Karten <code>qwen2.5vl:3b</code> oder <code>gemma3:4b</code>, ab 12 GB <code>qwen2.5vl:7b</code>.</p>
       ${row('Aktiv', toggle('genai.enabled'))}
       ${row('Server-Art', seg('genai.provider', [['ollama', 'Ollama'], ['openai', 'OpenAI-kompatibel']]), 'OpenAI-kompatibel: LM Studio, vLLM, LocalAI …')}
       ${row('Adresse', text('genai.url', 'http://ollama:11434'), 'vom CamSpire-Container aus erreichbar, z. B. http://10.0.5.146:11434')}
@@ -720,7 +720,7 @@ function tabDetect(el) {
     e.target.disabled = false;
   };
   H.$('#g-test', el).onclick = async (e) => {
-    const res = H.$('#g-res', el); e.target.disabled = true; res.textContent = 'frage das Modell … (beim ersten Mal lädt es, das kann dauern)';
+    const res = H.$('#g-res', el); e.target.disabled = true; res.textContent = 'frage das Modell … (beim ersten Mal wird es geladen – bis zu 1–2 Minuten)';
     try { const r = await H.api('/api/genai/test', { method: 'POST', json: { ...c.genai } }); res.innerHTML = `<b style="color:var(--text)">„${H.esc(r.text)}“</b> <span class="muted">(${(r.ms / 1000).toFixed(1)} s, ${H.esc(r.camera)})</span>`; }
     catch (x) { res.innerHTML = `<span class="bad">${H.esc(x.message)}</span>`; }
     e.target.disabled = false;

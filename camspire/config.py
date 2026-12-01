@@ -225,7 +225,7 @@ class GenAiCfg(BaseModel):
                    "Keine Einleitung, keine Vermutungen über Namen.")
     groups: list[str] = Field(default_factory=lambda: ["person", "vehicle", "animal", "package", "doorbell"])
     push_update: bool = True      # Push-Meldung durch die Beschreibung ersetzen, sobald sie fertig ist
-    timeout: int = 60
+    timeout: int = 120            # s – das erste Laden des Modells kann dauern
 
 
 class SummaryCfg(BaseModel):

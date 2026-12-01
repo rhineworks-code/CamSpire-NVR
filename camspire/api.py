@@ -846,6 +846,7 @@ def create_app(ctx) -> FastAPI:
         if raw.get("api_key") == SECRET:
             raw["api_key"] = ctx.cfg.genai.api_key
         c = GenAiCfg.model_validate({**ctx.cfg.genai.model_dump(), **raw})
+        c.timeout = max(c.timeout, 240)      # Test: Modell wird evtl. gerade erst geladen
         wk = ctx.workers.get(cam) if cam else None
         jpeg = wk.latest_jpeg(annotate=False, max_w=1280, quality=85) if wk else None
         if not jpeg:
@@ -853,6 +854,11 @@ def create_app(ctx) -> FastAPI:
         t0 = time.time()
         try:
             text = await asyncio.to_thread(ctx.genai.describe_image, jpeg, None, c)
+        except httpx.TimeoutException:
+            raise HTTPException(504, "Keine Antwort nach 4 Minuten – das Modell ist vermutlich zu groß für den freien "
+                                     "Grafikspeicher und läuft auf dem Prozessor. Kleineres Modell wählen (z. B. qwen2.5vl:3b).")
+        except httpx.ConnectError:
+            raise HTTPException(502, "Server nicht erreichbar – Adresse prüfen (vom CamSpire-Container aus, z. B. http://IP:11434)")
         except Exception as e:
             raise HTTPException(502, f"{type(e).__name__}: {e}")
         return {"text": text, "ms": int((time.time() - t0) * 1000), "camera": cam}
