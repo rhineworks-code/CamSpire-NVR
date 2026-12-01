@@ -27,6 +27,7 @@ final class Notifications {
     static final String CH_DOORBELL = "doorbell";
     static final String CH_PACKAGES = "packages";
     static final String CH_TEST = "test";
+    static final String CH_APP = "app";
     private static final long[] RING_VIBRATE = {0, 400, 150, 400, 150, 400, 150, 800};
 
     private Notifications() { }
@@ -53,6 +54,9 @@ final class Notifications {
         nm.createNotificationChannel(ring);
         nm.createNotificationChannel(pk);
         nm.createNotificationChannel(test);
+        NotificationChannel app = new NotificationChannel(CH_APP, "App-Updates", NotificationManager.IMPORTANCE_DEFAULT);
+        app.setDescription("Neue Version der CamSpire-App verfügbar");
+        nm.createNotificationChannel(app);
     }
 
     static String server(Context c) {

@@ -112,6 +112,7 @@ export function registerSW() {
   try {
     const q = new URLSearchParams(location.search);
     if (q.get('app') === 'android' || document.referrer.startsWith('android-app://de.rhineworks.camspire')) localStorage.setItem('camspire_app', 'android');
+    if (q.get('av')) localStorage.setItem('camspire_app_ver', q.get('av'));
   } catch {}
 })();
 export const isAndroidApp = () => { try { return localStorage.getItem('camspire_app') === 'android'; } catch { return false; } };
@@ -161,7 +162,7 @@ export async function accountTab(el) {
         : '<div class="storage-status bad">Nur über HTTPS möglich – öffne CamSpire über deine Domain (z. B. https://camspire-nvr.lws88.de).</div>'}
     </div>
     <div class="card form"><h3>Benachrichtigungen</h3><div id="m-push"></div></div>
-    <div class="card form"><h3>App installieren</h3><div id="m-install"></div></div>
+    <div class="card form"><h3>${isAndroidApp() ? 'App' : 'App installieren'}</h3><div id="m-install"></div></div>
     <div class="card form"><h3>Angemeldete Geräte</h3><div id="m-sess"></div></div>
     <div class="card form"><h3>API-Tokens (z. B. für Home Assistant)</h3>
       <p class="muted" style="margin-top:0">Für Zugriffe ohne Anmeldung, z. B. Standbild in Home Assistant: <code>/api/cameras/&lt;id&gt;/frame.jpg?token=…</code>. Ein Token hat dieselben Rechte wie du.</p>
@@ -320,8 +321,16 @@ async function renderPush(box) {
   render();
 }
 
+export const appUpdateUrl = 'intent://update#Intent;scheme=camspire;package=de.rhineworks.camspire;end';
 function renderInstall(box) {
   const draw = () => {
+    if (isAndroidApp()) {
+      let v = ''; try { v = localStorage.getItem('camspire_app_ver') || ''; } catch {}
+      box.innerHTML = `<div class="storage-status ok">✓ CamSpire-App${v ? ` – Version ${H.esc(v)}` : ''}</div>
+        <div class="row-actions" style="margin-top:10px"><a class="btn small" href="${appUpdateUrl}">App auf Updates prüfen</a></div>
+        <p class="muted small" style="margin:8px 0 0">Die App sucht auch selbst alle 12 Stunden nach einer neuen Version und meldet sich dann.</p>`;
+      return;
+    }
     if (isStandalone()) { box.innerHTML = '<div class="storage-status ok">✓ CamSpire läuft als installierte App.</div>'; return; }
     const apk = /android/i.test(navigator.userAgent) ? `<p style="margin:0 0 10px"><a class="btn primary" href="https://github.com/rhineworks-code/CamSpire-NVR/releases/download/android/CamSpire.apk">Android-App herunterladen (APK)</a></p>
       <p class="muted small" style="margin:0 0 12px">Datei öffnen → „Installation aus dieser Quelle zulassen“ → Installieren.</p>` : '';

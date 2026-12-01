@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Notifications.channels(this);
+        AppUpdate.backgroundCheck(this);
         SharedPreferences p = prefs();
         String current = p.getString("server", null);
         boolean edit = ACTION_EDIT.equals(getIntent().getAction());
@@ -233,7 +234,7 @@ public class MainActivity extends Activity {
 
     private void open(String base) {
         Intent i = new Intent(this, ServerActivity.class);
-        i.setData(Uri.parse(base + "/?app=android"));
+        i.setData(Uri.parse(base + "/?app=android&av=" + Uri.encode(AppUpdate.installedName(this))));
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(i);
         finish();
