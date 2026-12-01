@@ -5,8 +5,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Klingel: Vollbild-Meldung über dem Sperrbildschirm (muss ggf. in den Android-Einstellungen erlaubt werden) -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- App-Update: neue APK selbst installieren -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
         <intent>

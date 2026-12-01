@@ -11,7 +11,6 @@ import android.content.pm.PackageInfo;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.Settings;
 import android.widget.ProgressBar;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -19,27 +18,19 @@ import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
-import androidx.core.content.FileProvider;
 
 import org.json.JSONObject;
 
-import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 /**
- * App-Update: prüft die GitHub-Release „android“ (version.json), lädt die neue APK und startet die Installation.
+ * App-Update: prüft die GitHub-Release „android“ (version.json) und öffnet den Download der neuen APK im Browser.
  * Aufruf: camspire://update (aus der Web-Oberfläche), App-Verknüpfung „Nach App-Update suchen“ oder Benachrichtigung.
  */
 public class AppUpdate extends Activity {
     static final String BASE = "https://github.com/rhineworks-code/CamSpire-NVR/releases/download/android/";
     static final String ACTION = "de.rhineworks.camspire.UPDATE";
     private static final int NOTIF_ID = 4711;
-    private static final int REQ_UNKNOWN = 21;
 
     private JSONObject latest;
     private AlertDialog dialog;
@@ -150,82 +141,21 @@ public class AppUpdate extends Activity {
                 .setMessage("Installiert: " + mine + (notes.isEmpty() ? "" : "\n\nNeu: " + notes)
                         + "\n\nEinstellungen und gekoppelte Server bleiben erhalten.")
                 .setNegativeButton("Später", (d, w) -> finish())
-                .setPositiveButton("Installieren", (d, w) -> start())
+                .setPositiveButton("Herunterladen", (d, w) -> start())
                 .show();
     }
 
-    /** Android 8+: „Unbekannte Apps installieren“ muss für CamSpire erlaubt sein. */
+    /**
+     * Die neue APK lädt bewusst der Browser (nicht die App selbst): Apps, die eigenständig APKs laden und
+     * installieren, stuft Google Play Protect als gefährlich ein.
+     */
     private void start() {
-        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(this, "Bitte „Installation aus dieser Quelle zulassen“ für CamSpire einschalten und zurückkehren",
-                    Toast.LENGTH_LONG).show();
-            startActivityForResult(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:" + getPackageName())), REQ_UNKNOWN);
-            return;
-        }
-        download();
-    }
-
-    @Override
-    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
-        super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_UNKNOWN) return;
-        if (Build.VERSION.SDK_INT >= 26 && getPackageManager().canRequestPackageInstalls()) download();
-        else fail("Ohne die Erlaubnis kann CamSpire sich nicht selbst aktualisieren.");
-    }
-
-    private void download() {
-        progress("Lade " + latest.optString("versionName") + " …");
         String url = BASE + latest.optString("apk", "CamSpire.apk");
-        new Thread(() -> {
-            try {
-                File dir = new File(getCacheDir(), "updates");
-                dir.mkdirs();
-                File apk = new File(dir, "CamSpire.apk");
-                HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
-                c.setConnectTimeout(15000);
-                c.setReadTimeout(30000);
-                c.setInstanceFollowRedirects(true);
-                if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
-                long total = c.getContentLengthLong();
-                try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(apk)) {
-                    byte[] buf = new byte[32768];
-                    long done = 0;
-                    int n, last = -1;
-                    while ((n = in.read(buf)) > 0) {
-                        out.write(buf, 0, n);
-                        done += n;
-                        if (total > 0) {
-                            int pct = (int) (done * 100 / total);
-                            if (pct != last) {
-                                last = pct;
-                                final long d = done;
-                                runOnUiThread(() -> {
-                                    bar.setIndeterminate(false);
-                                    bar.setProgress(pct);
-                                    barText.setText(String.format("Lade %s … %d %% (%.1f MB)", latest.optString("versionName"), pct, d / 1048576.0));
-                                });
-                            }
-                        }
-                    }
-                }
-                runOnUiThread(() -> install(apk));
-            } catch (Exception e) {
-                runOnUiThread(() -> fail("Download fehlgeschlagen: " + e.getMessage()));
-            }
-        }).start();
-    }
-
-    private void install(File apk) {
-        if (dialog != null) dialog.dismiss();
-        Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", apk);
-        Intent i = new Intent(Intent.ACTION_VIEW)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
-            startActivity(i);
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Toast.makeText(this, "Download startet – danach die Datei öffnen und „Aktualisieren“ tippen", Toast.LENGTH_LONG).show();
         } catch (Exception e) {
-            fail("Installation konnte nicht gestartet werden: " + e.getMessage());
+            fail("Kein Browser gefunden: " + e.getMessage());
             return;
         }
         finish();
