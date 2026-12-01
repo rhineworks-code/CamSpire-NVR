@@ -2,6 +2,7 @@
 import { settingsPage } from './settings.js';
 import { historyPage } from './history.js';
 import { initAccount, logout, registerSW, renderAuthScreen, isAndroidApp, appUpdateUrl } from './account.js';
+import { initLock } from './lock.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const main = $('#main');
@@ -884,6 +885,7 @@ async function toggleArm() {
   initAccount(helpers());
   const status = await (await fetch('/api/auth/status')).json();
   if (status.setup_required || !status.user) { renderAuthScreen(status); return; }
+  initLock(helpers());                                   // App-Sperre vor allem anderen
   const cfg = await api('/api/config');
   state.me = cfg.me;
   applyNav();

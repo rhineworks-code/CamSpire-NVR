@@ -168,6 +168,26 @@ def register(app: FastAPI, ctx, paths, db) -> None:
         _set_session(resp, request, user, body.remember, "passkey")
         return resp
 
+    # ------------------------------------------------------------------ App-Sperre: mit Fingerabdruck entsperren
+    # (Passkey-Prüfung wie bei der Anmeldung, aber ohne neue Sitzung – nur für den angemeldeten Benutzer)
+    @app.post("/api/me/unlock/options")
+    def unlock_options(request: Request):
+        _me(request)
+        rp_id, _, _ = _origin(request)
+        return auth.passkey_login_options(rp_id)
+
+    @app.post("/api/me/unlock/verify")
+    def unlock_verify(body: PasskeyVerifyIn, request: Request):
+        me = _me(request)
+        rp_id, origin, _ = _origin(request)
+        try:
+            user = auth.passkey_login_verify(body.challenge_id, body.credential, rp_id, origin)
+        except Exception as e:
+            raise HTTPException(401, f"Entsperren fehlgeschlagen: {e}")
+        if user.id != me.id:
+            raise HTTPException(403, "Dieser Passkey gehört zu einem anderen Benutzer")
+        return {"ok": True}
+
     # ------------------------------------------------------------------ Eigenes Konto
     @app.get("/api/me")
     def me(request: Request):

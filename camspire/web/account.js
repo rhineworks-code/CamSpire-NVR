@@ -1,4 +1,6 @@
 // CamSpire NVR – Anmeldung, eigenes Konto, Benutzerverwaltung, Passkeys, Push, App-Installation
+import { lockSettings } from './lock.js';
+
 let H;
 export function initAccount(h) { H = h; }
 
@@ -22,11 +24,11 @@ function creationOptions(o) {
   return { ...o, challenge: b64uToBuf(o.challenge), user: { ...o.user, id: b64uToBuf(o.user.id) },
     excludeCredentials: (o.excludeCredentials || []).map((c) => ({ ...c, id: b64uToBuf(c.id) })) };
 }
-function requestOptions(o) {
+export function requestOptions(o) {
   if (PublicKeyCredential.parseRequestOptionsFromJSON) return PublicKeyCredential.parseRequestOptionsFromJSON(o);
   return { ...o, challenge: b64uToBuf(o.challenge), allowCredentials: (o.allowCredentials || []).map((c) => ({ ...c, id: b64uToBuf(c.id) })) };
 }
-function credToJSON(c) {
+export function credToJSON(c) {
   try { if (c.toJSON) return c.toJSON(); } catch {}
   const r = c.response; const out = { id: c.id, rawId: bufToB64u(c.rawId), type: c.type, clientExtensionResults: {}, authenticatorAttachment: c.authenticatorAttachment, response: { clientDataJSON: bufToB64u(r.clientDataJSON) } };
   if (r.attestationObject) { out.response.attestationObject = bufToB64u(r.attestationObject); out.response.transports = r.getTransports ? r.getTransports() : []; }
@@ -161,6 +163,7 @@ export async function accountTab(el) {
       ${passkeysPossible() ? '<button class="btn primary small" id="m-pk-add">Passkey auf diesem Gerät hinzufügen</button>'
         : '<div class="storage-status bad">Nur über HTTPS möglich – öffne CamSpire über deine Domain (z. B. https://camspire-nvr.lws88.de).</div>'}
     </div>
+    <div class="card form"><h3>App-Sperre</h3><div id="m-lock"></div></div>
     <div class="card form"><h3>Benachrichtigungen</h3><div id="m-push"></div></div>
     <div class="card form"><h3>${isAndroidApp() ? 'App' : 'App installieren'}</h3><div id="m-install"></div></div>
     <div class="card form"><h3>Angemeldete Geräte</h3><div id="m-sess"></div></div>
@@ -196,6 +199,7 @@ export async function accountTab(el) {
   };
 
   renderPush(H.$('#m-push', el));
+  lockSettings(H.$('#m-lock', el));
   renderInstall(H.$('#m-install', el));
 
   // Sitzungen
