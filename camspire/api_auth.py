@@ -347,9 +347,8 @@ def register(app: FastAPI, ctx, paths, db) -> None:
     async def push_app_code(request: Request):
         """Startet die Kopplung: die Web-Oberfläche in der App öffnet danach camspire://register?code=…"""
         body = await request.json() if request.headers.get("content-length") not in (None, "0") else {}
-        if not push.fcm.enabled:
-            raise HTTPException(409, "Firebase ist auf dem Server noch nicht eingerichtet – ein Admin muss unter "
-                                     "Einstellungen → Benachrichtigungen den Firebase-Schlüssel hochladen")
+        if not push.app_push_ready:
+            raise HTTPException(409, "App-Push ist auf diesem Server ausgeschaltet (CAMSPIRE_PUSH_RELAY ist leer)")
         me = _me(request)
         code = push.app_code(me.id, str(body.get("name") or "Android-App"))
         return {"code": code}
@@ -375,8 +374,8 @@ def register(app: FastAPI, ctx, paths, db) -> None:
         return {"ok": True}
 
     @app.get("/api/push/firebase")
-    def firebase_info(request: Request):
-        return push.fcm.info()
+    async def firebase_info(request: Request):
+        return {**push.fcm.info(), "relay": await asyncio.to_thread(push.relay_info)}
 
     @app.post("/api/push/firebase")
     async def firebase_save(request: Request):
@@ -396,7 +395,7 @@ def register(app: FastAPI, ctx, paths, db) -> None:
         if not _me(request).can("settings"):
             raise HTTPException(403)
         push.fcm.remove()
-        return push.fcm.info()
+        return {**push.fcm.info(), "relay": push.relay_info()}
 
     @app.post("/api/push/mute/{sid}")
     def push_mute(sid: int, sig: str = "", hours: float = 1):

@@ -1,0 +1,16 @@
+# CamSpire Push-Relay – einmal zentral betreiben (z. B. im Homelab hinter Nginx Proxy Manager).
+# Den Firebase-Dienstkonto-Schlüssel als ./data/firebase-service-account.json ablegen.
+services:
+  relay:
+    image: ghcr.io/rhineworks-code/camspire-push-relay:latest
+    container_name: camspire-push-relay
+    restart: unless-stopped
+    ports:
+      - "${RELAY_PORT:-8095}:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      - TZ=Europe/Berlin
+      # - RELAY_TOKEN=geheim             # optional: nur Server mit diesem Token zulassen
+      # - LIMIT_PER_DEVICE_MINUTE=30
+      # - LIMIT_PER_DEVICE_DAY=2000

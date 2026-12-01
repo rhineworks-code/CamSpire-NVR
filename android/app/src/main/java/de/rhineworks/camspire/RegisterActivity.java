@@ -82,6 +82,7 @@ public class RegisterActivity extends Activity {
                     b.put("token", token);
                     b.put("name", "Android-App · " + Build.MANUFACTURER + " " + Build.MODEL);
                     JSONObject r = new JSONObject(Net.post(server + "/api/push/app/register", b.toString()));
+                    if (r.has("kid")) PushService.storeKey(this, r.getString("kid"), r.getString("key"));
                     getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).edit()
                             .putInt("push_id", r.getInt("id"))
                             .putString("push_secret", r.getString("secret"))

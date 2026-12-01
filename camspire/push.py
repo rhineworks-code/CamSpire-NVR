@@ -13,6 +13,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import httpx
+
 from .db import Database
 
 log = logging.getLogger("camspire.push")
@@ -32,6 +34,10 @@ GROUP_DE = {"person": "Person", "vehicle": "Fahrzeug", "animal": "Tier"}
 LABEL_DE = {"person": "Person", "car": "Auto", "truck": "LKW", "bus": "Bus", "motorcycle": "Motorrad",
             "bicycle": "Fahrrad", "dog": "Hund", "cat": "Katze", "bird": "Vogel", "horse": "Pferd"}
 # VAPID verlangt eine Kontaktadresse als mailto:-Link (wird von Google/Apple/Mozilla nicht geprüft)
+# Zentrales Relay für die Android-App (kennt den Firebase-Schlüssel, sieht nur verschlüsselte Meldungen).
+# Leer setzen = aus; eigenes Relay siehe relay/README.
+DEFAULT_RELAY = "https://camspire-push.lws88.de"
+RELAY_TOKEN = os.environ.get("CAMSPIRE_PUSH_RELAY_TOKEN", "")
 CONTACT = os.environ.get("CAMSPIRE_PUSH_CONTACT", "mailto:camspire-nvr@users.noreply.github.com")
 DEFAULT_PREFS = {"enabled": True, "cameras": None, "groups": ["person"], "faces": "all", "cooldown": 60,
                  "quiet_from": "", "quiet_to": "",
@@ -120,17 +126,21 @@ class Push:
             raise ValueError("Ungültiger Firebase-Token")
         uid, _, cname = v
         secret = secrets.token_urlsafe(24)
+        # Ende-zu-Ende-Schlüssel: nur dieser Server und die App kennen ihn – das Relay sieht nur Chiffretext
+        kid, key = secrets.token_hex(4), base64.b64encode(secrets.token_bytes(32)).decode()
+        keyinfo = f"fcmk:{kid}:{key}"
         endpoint = f"fcm:{token}"
         old = self.db.one("SELECT id, prefs FROM push_subs WHERE endpoint=?", (endpoint,))
         if old:
-            self.db.execute("UPDATE push_subs SET user_id=?, auth=?, name=? WHERE id=?", (uid, secret, (name or cname)[:80], old["id"]))
+            self.db.execute("UPDATE push_subs SET user_id=?, auth=?, name=?, p256dh=? WHERE id=?",
+                            (uid, secret, (name or cname)[:80], keyinfo, old["id"]))
             sid = old["id"]
         else:
             self.db.execute("INSERT INTO push_subs (user_id, endpoint, p256dh, auth, name, prefs, created) VALUES (?,?,?,?,?,?,?)",
-                            (uid, endpoint, "fcm", secret, (name or cname)[:80], json.dumps(DEFAULT_PREFS), time.time()))
+                            (uid, endpoint, keyinfo, secret, (name or cname)[:80], json.dumps(DEFAULT_PREFS), time.time()))
             sid = self.db.one("SELECT id FROM push_subs WHERE endpoint=?", (endpoint,))["id"]
         log.info("Android-App gekoppelt (%s)", name or cname)
-        return {"id": int(sid), "secret": secret}
+        return {"id": int(sid), "secret": secret, "kid": kid, "key": key}
 
     def app_token(self, sid: int, secret: str, token: str) -> None:
         """Firebase erneuert Tokens gelegentlich – die App meldet den neuen."""
@@ -341,12 +351,42 @@ class Push:
             log.warning("Push fehlgeschlagen: %s", e)
         return False
 
+    # ------------------------------------------------------------------ App-Push: direkt oder über das Relay
+    @property
+    def relay(self) -> str:
+        return os.environ.get("CAMSPIRE_PUSH_RELAY", DEFAULT_RELAY).strip().rstrip("/")
+
+    @property
+    def app_push_ready(self) -> bool:
+        return self.fcm.enabled or bool(self.relay)
+
+    def relay_info(self) -> dict:
+        if not self.relay:
+            return {"url": "", "ok": False}
+        try:
+            r = httpx.get(f"{self.relay}/health", timeout=6)
+            d = r.json() if r.status_code == 200 else {}
+            return {"url": self.relay, "ok": bool(d.get("ok")), "project_id": d.get("project_id"),
+                    "error": None if d.get("ok") else (d.get("detail") or f"HTTP {r.status_code}" if r.status_code != 200
+                                                       else "Relay hat keinen Firebase-Schlüssel")}
+        except Exception as e:
+            return {"url": self.relay, "ok": False, "error": f"nicht erreichbar ({type(e).__name__})"}
+
+    @staticmethod
+    def _seal(keyinfo: str, data: dict) -> dict | None:
+        """Verschlüsselt die Meldung (AES-256-GCM) für die App. None = altes Gerät ohne Schlüssel."""
+        if not keyinfo.startswith("fcmk:"):
+            return None
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        _, kid, key = keyinfo.split(":", 2)
+        plain = json.dumps({k: (v if isinstance(v, str) else json.dumps(v)) for k, v in data.items() if v is not None},
+                           ensure_ascii=False).encode()
+        nonce = os.urandom(12)
+        ct = AESGCM(base64.b64decode(key)).encrypt(nonce, plain, None)
+        return {"v": "1", "k": kid, "e": base64.b64encode(nonce + ct).decode()}
+
     def _send_fcm(self, s: dict, payload: dict) -> bool:
         from .fcm import FcmError
-        if not self.fcm.enabled:
-            self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?",
-                            ("Firebase ist auf dem Server nicht eingerichtet (Einstellungen → Benachrichtigungen)", s["id"]))
-            return False
         tag = payload.get("tag") or ""
         channel = payload.get("channel") or ("doorbell" if tag.startswith("ring-") else
                                               "packages" if tag.startswith("pkg-") else
@@ -355,11 +395,34 @@ class Push:
                 "image": payload.get("image"), "mute": payload.get("mute"), "channel": channel,
                 "event_id": payload.get("event_id"), "ts": str(payload.get("ts") or time.time()),
                 "actions": payload.get("actions") or []}
+        sealed = self._seal(s.get("p256dh") or "", data)
+        ttl = 600 if channel == "doorbell" else 3600
+        token = s["endpoint"][4:]
         try:
-            self.fcm.send(s["endpoint"][4:], data, high=True, ttl=600 if channel == "doorbell" else 3600)
+            if self.fcm.enabled:                       # eigener Firebase-Schlüssel (nur bei selbst gebauter App)
+                self.fcm.send(token, sealed or data, high=True, ttl=ttl)
+            elif not self.relay:
+                raise FcmError("Kein Push-Relay eingestellt (CAMSPIRE_PUSH_RELAY)")
+            elif not sealed:
+                raise FcmError("Bitte die App neu koppeln (Mein Konto → Benachrichtigungen → Aus/An)")
+            else:
+                r = httpx.post(f"{self.relay}/v1/send", timeout=15, json={"token": token, "data": sealed, "ttl": ttl},
+                               headers={"Authorization": f"Bearer {RELAY_TOKEN}"} if RELAY_TOKEN else None)
+                if r.status_code == 410:
+                    raise FcmError("Gerät abgemeldet", unregistered=True)
+                if r.status_code != 200:
+                    try:
+                        msg = r.json().get("detail")
+                    except ValueError:
+                        msg = None
+                    raise FcmError(f"Push-Relay: {msg or r.status_code}")
             self.db.execute("UPDATE push_subs SET last_ok=?, last_error=NULL WHERE id=?", (time.time(), s["id"]))
             self.sent += 1
             return True
+        except httpx.HTTPError as e:
+            self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (f"Push-Relay nicht erreichbar: {type(e).__name__}", s["id"]))
+            log.warning("Push-Relay nicht erreichbar: %s", e)
+            return False
         except FcmError as e:
             if e.unregistered:
                 log.info("App-Gerät abgemeldet – entfernt (%s)", s.get("name"))
