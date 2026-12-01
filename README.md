@@ -129,22 +129,17 @@ unter **Releases → „CamSpire Android-App“** bereit:
   GitHub nur eine Test-APK (Artefakt des Laufs).
 * Updates: neue APK einfach über die alte installieren.
 
-### Benachrichtigungen in der App (Firebase)
+### Benachrichtigungen in der App
 
-Damit Meldungen als **„CamSpire“** erscheinen (statt „Chrome“), mit eigenen Kanälen **Klingel** (Klingelton,
-Vollbild über dem Sperrbildschirm), **Ereignisse** und **Pakete**, schickt der Server sie über Firebase Cloud
-Messaging direkt an die App. Einmalig einrichten:
+Meldungen erscheinen als **„CamSpire“** (statt „Chrome“), mit eigenen Kanälen **Klingel** (Klingelton, Vollbild über
+dem Sperrbildschirm), **Ereignisse** und **Pakete**. Einzurichten ist nichts: In der App unter **Mein Konto →
+Benachrichtigungen** „Auf diesem Gerät aktivieren“ tippen, die App koppelt sich selbst.
 
-1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen und eine **Android-App** mit
-   dem Paketnamen `de.rhineworks.camspire` hinzufügen. `google-services.json` herunterladen.
-2. Den kompletten Inhalt als Repo-Secret **`FIREBASE_GOOGLE_SERVICES_JSON`** speichern und den Workflow
-   „Android-App bauen“ neu starten. Die neue APK installieren.
-3. Firebase-Konsole → Projekteinstellungen → **Dienstkonten** → „Neuen privaten Schlüssel generieren“. Die JSON-Datei
-   in CamSpire unter **Einstellungen → Alarm → Android-App: Benachrichtigungen** hochladen.
-4. In der App unter **Mein Konto → Benachrichtigungen** „Auf diesem Gerät aktivieren“ antippen – die App koppelt
-   sich selbst. Alte „Browser“-Einträge desselben Handys in der Geräteliste löschen.
-
-Die Meldungen enthalten nur Titel, Text und Verweise; Bilder lädt die App selbst von deinem Server.
+Technik: Der CamSpire-Server schickt die Meldung **Ende-zu-Ende verschlüsselt** an das zentrale CamSpire-Push-Relay
+(`relay/`), das sie per Firebase an die App weiterreicht. Das Relay sieht nur verschlüsselte Daten, Bilder lädt die
+App direkt von deinem Server. Ein eigenes Relay geht mit `CAMSPIRE_PUSH_RELAY=https://…` in der `.env`, leer setzen
+schaltet App-Push aus. Wer die App mit einem eigenen Firebase-Projekt baut (Secret `FIREBASE_GOOGLE_SERVICES_JSON`),
+lädt dessen Dienstkonto-Schlüssel unter *Einstellungen → Alarm & Kennzeichen → Erweitert* hoch und sendet dann direkt.
 
 ## Verlauf (Wiedergabe mit Zeitachse)
 
