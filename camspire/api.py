@@ -348,6 +348,20 @@ def create_app(ctx) -> FastAPI:
             await asyncio.to_thread(save_config, paths.config, ctx.cfg)
         return p.status()
 
+    @app.post("/api/cameras/{cid}/ptz/calibrate")
+    async def ptz_calibrate(cid: str):
+        """Richtung prüfen: kurz rechts/oben schwenken und am Bildversatz messen, wohin die Kamera wirklich fährt."""
+        from .onvif import OnvifError
+        p = ctx.ptz.get(cid)
+        wk = ctx.workers.get(cid)
+        if not p or not wk:
+            raise HTTPException(409, "PTZ ist für diese Kamera nicht aktiv – erst einschalten und speichern")
+        try:
+            r = await asyncio.to_thread(p.calibrate, wk.latest_frame)
+        except OnvifError as e:
+            raise HTTPException(502, str(e))
+        return r
+
     @app.post("/api/ptz/test")
     async def ptz_test(request: Request):
         """Einstellungen → Kamera → PTZ „Testen“."""

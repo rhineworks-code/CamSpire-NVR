@@ -226,7 +226,7 @@ function newCamera(name = '') {
     doorbell: false, ptz: newPtz(), motion: { threshold: 25, min_area: 0.002 } };
 }
 function newPtz() {
-  return { enabled: false, host: '', port: 80, username: '', password: '', autotrack: false, track_objects: ['person'], home_preset: '', return_after: 20, speed: 0.5 };
+  return { enabled: false, host: '', port: 80, username: '', password: '', autotrack: false, track_objects: ['person'], home_preset: '', return_after: 20, speed: 0.5, invert_pan: false, invert_tilt: false, settle: 1.5 };
 }
 
 export function openCameraEditor(id, preset = null) {
@@ -297,6 +297,10 @@ export function openCameraEditor(id, preset = null) {
           ${row('Ausgangsposition', '<select id="c-ptz-home"><option value="">keine (bleibt stehen)</option></select>', 'Preset, zu dem die Kamera danach zurückfährt – erst „Verbindung testen“')}
           ${row('Zurück nach', range('ptz.return_after', 5, 300, 5, 's', 'cam'))}
           ${row('Tempo', range('ptz.speed', 0.1, 1, 0.1, 'pct', 'cam'))}
+          ${row('Richtung', '<button class="btn small" id="c-ptz-cal">Richtung prüfen</button> <span id="c-ptz-calres" class="muted"></span>', 'Kamera schwenkt kurz nach rechts und oben – CamSpire misst am Bild, ob „rechts“ wirklich rechts ist (erst speichern)')}
+          ${row('Schwenken umkehren', toggle('ptz.invert_pan', 'cam'), 'wenn die Kamera bei „rechts“ nach links fährt')}
+          ${row('Neigen umkehren', toggle('ptz.invert_tilt', 'cam'), 'wenn die Kamera bei „hoch“ nach unten fährt (z. B. kopfüber montiert)')}
+          ${row('Bildverzögerung', range('ptz.settle', 0.5, 4, 0.25, 's', 'cam'), 'Wartezeit nach jedem Schwenk-Schritt – höher, wenn die Kamera beim Verfolgen hin und her pendelt')}
         </div>
       </section>
       <section><h3>Aufnahme</h3>
@@ -348,6 +352,24 @@ export function openCameraEditor(id, preset = null) {
     sel.value = cam.ptz.home_preset || '';
   };
   H.$('#c-ptz-home', card).onchange = (e) => { cam.ptz.home_preset = e.target.value; };
+  H.$('#c-ptz-cal', card).onclick = async (e) => {
+    const out = H.$('#c-ptz-calres', card);
+    if (!id) { out.textContent = 'Kamera zuerst speichern'; return; }
+    e.target.disabled = true; out.textContent = 'Kamera bewegt sich kurz … (ca. 10 s)';
+    try {
+      const r = await H.api(`/api/cameras/${id}/ptz/calibrate`, { method: 'POST' });
+      const txt = [];
+      for (const [ax, name, key] of [['pan', 'Schwenken', 'invert_pan'], ['tilt', 'Neigen', 'invert_tilt']]) {
+        const v = r[ax];
+        if (v.invert === null) { txt.push(`${name}: keine Bewegung erkannt`); continue; }
+        cam.ptz[key] = v.invert;
+        H.$(`[data-bind="ptz.${key}"]`, card)?.classList.toggle('on', v.invert);
+        txt.push(`${name}: ${v.invert ? '<b style="color:var(--warn,#fbbf24)">umgekehrt</b>' : 'richtig'}`);
+      }
+      out.innerHTML = txt.join(' · ') + ' – mit „Speichern“ übernehmen';
+    } catch (x) { out.innerHTML = `<span class="bad">${H.esc(x.message)}</span>`; }
+    e.target.disabled = false;
+  };
   H.$('#c-ptz-test', card).onclick = async () => {
     const out = H.$('#c-ptz-res', card); out.innerHTML = '<span class="muted">verbinde …</span>';
     try {

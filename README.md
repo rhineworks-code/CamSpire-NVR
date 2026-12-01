@@ -381,6 +381,13 @@ Firebase-Push (siehe „Benachrichtigungen in der App“). Im Browser ist die Me
 
 ## PTZ (schwenken, neigen, zoomen)
 
+**Verfolgen:** CamSpire schwenkt in kurzen, abgemessenen Schritten (nie Dauerdrehen), wartet nach jedem Schritt auf
+ein neues Bild (*Bildverzögerung*) und misst am Hintergrund, wie weit und in welche Richtung sich die Kamera wirklich
+bewegt hat. Reagiert sie falsch herum, wird die Richtung sofort umgekehrt. Viele günstige Kameras (z. B. CamHi/SV3C)
+haben vertauschte Richtungen: im Kamera-Editor unter PTZ einmal **„Richtung prüfen“** und speichern. Kommt ein Ziel
+nach vielen Schritten nicht in die Mitte, pausiert das Verfolgen kurz.
+
+
 Im Kamera-Editor **„PTZ über ONVIF“** einschalten und den ONVIF-Port eintragen (oft 80, 8000, 8080, bei Tapo 2020).
 Adresse und Zugangsdaten kommen aus der Stream-Adresse, wenn die Felder leer bleiben. Mit **„Verbindung testen“** prüfen.
 In der Großansicht der Kamera gibt es dann:
