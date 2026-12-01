@@ -38,6 +38,17 @@ jobs:
             echo "signed=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Firebase-Konfiguration
+        env:
+          GS: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ -z "$GS" ]; then
+            echo "::warning::Secret FIREBASE_GOOGLE_SERVICES_JSON fehlt – die App wird ohne Firebase-Push gebaut."
+          else
+            printf '%s' "$GS" > android/app/google-services.json
+            python3 -c "import json;json.load(open('android/app/google-services.json'))" && echo "google-services.json ok"
+          fi
+
       - name: APK bauen
         env:
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}

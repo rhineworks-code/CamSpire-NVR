@@ -629,6 +629,11 @@ function tabAlarm(el) {
   c.plates.known ||= [];
   const plateCams = Object.values(c.cameras).filter((x) => x.plates).map((x) => x.name);
   el.innerHTML = `
+    <div class="card form"><h3>Android-App: Benachrichtigungen (Firebase)</h3>
+      <p class="muted" style="margin-top:0">Damit Meldungen in der Android-App als „CamSpire“ ankommen (mit eigenem Klingel-Ton), schickt CamSpire sie über Firebase.
+        Dafür hier einmalig den <b>Dienstkonto-Schlüssel</b> des Firebase-Projekts hochladen: Firebase-Konsole → ⚙ Projekteinstellungen → Dienstkonten → „Neuen privaten Schlüssel generieren“.</p>
+      <div id="fb-box"></div>
+    </div>
     <div class="card form"><h3>Scharf / unscharf</h3>
       <p class="muted" style="margin-top:0">Push-Meldungen mit „nur wenn scharf“ (Standard) kommen nur, wenn CamSpire scharf ist. Erkennung, Aufnahme und Home Assistant laufen immer weiter.
         Schalten geht auch oben über das Schild-Symbol, in der App oder in Home Assistant (<code>switch.camspire_nvr_scharf</code>).</p>
@@ -675,6 +680,29 @@ function tabAlarm(el) {
   };
   H.$('#p-add', el).onclick = () => { c.plates.known.push({ plate: '', name: '' }); renderPlates(); onChange(); H.$$('.plate-in', el).pop()?.focus(); };
   vis(); renderRows(); renderPlates();
+  firebaseCard(H.$('#fb-box', el));
+}
+
+async function firebaseCard(box) {
+  const info = await H.api('/api/push/firebase').catch(() => ({ enabled: false }));
+  box.innerHTML = info.enabled
+    ? `<div class="storage-status ok">✓ Firebase eingerichtet – Projekt <b>${H.esc(info.project_id)}</b></div>
+       <div class="row-actions" style="margin-top:10px"><label class="btn small">Anderen Schlüssel hochladen<input type="file" accept=".json,application/json" hidden id="fb-file"></label>
+       <button class="btn small danger" id="fb-del">Entfernen</button></div>`
+    : `<div class="storage-status">Noch nicht eingerichtet – App-Geräte bekommen dann keine Meldungen.</div>
+       <div class="row-actions" style="margin-top:10px"><label class="btn small primary">Schlüssel-Datei (.json) hochladen<input type="file" accept=".json,application/json" hidden id="fb-file"></label></div>`;
+  H.$('#fb-file', box).onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const r = await fetch('/api/push/firebase', { method: 'POST', body: await f.text(), headers: { 'Content-Type': 'application/json' } });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || 'Fehler');
+      H.toast(`Firebase eingerichtet (${H.esc(d.project_id)})`);
+    } catch (x) { H.toast(`<span class="bad">${H.esc(x.message)}</span>`); }
+    firebaseCard(box);
+  };
+  const del = H.$('#fb-del', box);
+  if (del) del.onclick = async () => { if (!confirm('Firebase-Schlüssel entfernen? App-Geräte bekommen dann keine Meldungen mehr.')) return; await H.api('/api/push/firebase', { method: 'DELETE' }); firebaseCard(box); };
 }
 
 // ---------------------------------------------------------------- Gesichter

@@ -11,7 +11,7 @@ public class ServerActivity extends LauncherActivity {
         Uri data = getIntent() != null ? getIntent().getData() : null;
         if (data != null && "https".equals(data.getScheme())) return data;
         String s = getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE).getString("server", null);
-        if (s != null) return Uri.parse(s + "/");
+        if (s != null) return Uri.parse(s + "/?app=android");
         return super.getLaunchingUrl();
     }
 }

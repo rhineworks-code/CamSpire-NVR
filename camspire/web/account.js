@@ -107,7 +107,22 @@ export function registerSW() {
 }
 
 // ---------------------------------------------------------------- Push
-const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext;
+// In der Android-App kommen Meldungen über Firebase (als „CamSpire“), im Browser über Web-Push.
+(() => {
+  try {
+    const q = new URLSearchParams(location.search);
+    if (q.get('app') === 'android' || document.referrer.startsWith('android-app://de.rhineworks.camspire')) localStorage.setItem('camspire_app', 'android');
+  } catch {}
+})();
+export const isAndroidApp = () => { try { return localStorage.getItem('camspire_app') === 'android'; } catch { return false; } };
+const pushSupported = () => isAndroidApp() || ('serviceWorker' in navigator && 'PushManager' in window && window.isSecureContext);
+
+async function pairApp() {
+  const { code } = await H.api('/api/push/app/code', { method: 'POST', json: { name: deviceName() } });
+  try { localStorage.setItem('camspire_app_pair', String(Date.now() / 1000 - 5)); } catch {}
+  // öffnet die App kurz: sie holt sich den Firebase-Token, meldet ihn mit dem Code an und kehrt zurück
+  location.href = `intent://register?code=${encodeURIComponent(code)}&server=${encodeURIComponent(location.origin)}#Intent;scheme=camspire;package=de.rhineworks.camspire;end`;
+}
 async function currentSub() {
   if (!pushSupported()) return null;
   const reg = await navigator.serviceWorker.ready;
@@ -221,9 +236,22 @@ async function renderPush(box) {
         : '<div class="storage-status bad">Dieser Browser unterstützt keine Push-Benachrichtigungen.</div>';
     return;
   }
-  const sub = await currentSub();
+  const app = isAndroidApp();
+  const sub = app ? null : await currentSub();
   const subs = await H.api('/api/push/subs');
-  const mine = sub ? subs.find((s) => s.endpoint === sub.endpoint) : null;
+  if (app) {
+    const pend = Number(localStorage.getItem('camspire_app_pair') || 0);
+    const fresh = pend ? subs.filter((s) => s.kind === 'app' && s.created >= pend).sort((a, b) => b.created - a.created)[0] : null;
+    if (fresh) { localStorage.setItem('camspire_app_sid', String(fresh.id)); localStorage.removeItem('camspire_app_pair'); }
+    if (pend && !fresh && !box._waiting) {
+      // nach der Rückkehr aus der App die Liste neu laden
+      box._waiting = true;
+      const again = () => { if (document.visibilityState === 'visible') { document.removeEventListener('visibilitychange', again); box._waiting = false; setTimeout(() => renderPush(box), 800); } };
+      document.addEventListener('visibilitychange', again);
+    }
+  }
+  const appSid = app ? Number(localStorage.getItem('camspire_app_sid') || 0) : 0;
+  const mine = app ? subs.find((s) => s.kind === 'app' && s.id === appSid) : sub ? subs.find((s) => s.endpoint === sub.endpoint) : null;
   const others = subs.filter((s) => s !== mine);
   const cams = H.state.cams;
   box.innerHTML = mine ? `
@@ -232,13 +260,24 @@ async function renderPush(box) {
       <div class="row-actions" style="margin-top:10px"><button class="btn small" id="p-test">Test senden</button><button class="btn small danger" id="p-off">Auf diesem Gerät ausschalten</button></div>`
     : `<p class="muted" style="margin-top:0">Erhalte eine Nachricht mit Bild, sobald jemand erkannt wird – auch wenn die App geschlossen ist.</p>
       <button class="btn primary" id="p-on">Auf diesem Gerät aktivieren</button>`;
-  if (others.length) box.innerHTML += `<h4 class="sub-h">Weitere Geräte</h4><div class="list">${others.map((s) => `<div class="li"><div><b>${H.esc(s.name || 'Gerät')}</b><small>seit ${fmtDate(s.created)}${s.last_error ? ` · <span class="bad">Fehler: ${H.esc(s.last_error)}</span>` : s.last_ok ? ` · zuletzt ${fmtDate(s.last_ok)}` : ''}</small></div><button class="btn icon small danger" data-d="${s.id}">${H.ICON.trash}</button></div>`).join('')}</div>`;
+  if (others.length) box.innerHTML += `<h4 class="sub-h">Weitere Geräte</h4><div class="list">${others.map((s) => `<div class="li"><div><b>${H.esc(s.name || 'Gerät')}</b> <span class="pill">${s.kind === 'app' ? 'App' : 'Browser'}</span><small>seit ${fmtDate(s.created)}${s.last_error ? ` · <span class="bad">Fehler: ${H.esc(s.last_error)}</span>` : s.last_ok ? ` · zuletzt ${fmtDate(s.last_ok)}` : ''}</small></div><button class="btn icon small danger" data-d="${s.id}">${H.ICON.trash}</button></div>`).join('')}</div>`;
   H.$$('[data-d]', box).forEach((b) => (b.onclick = async () => { await H.api(`/api/push/subs/${b.dataset.d}`, { method: 'DELETE' }); renderPush(box); }));
   const on = H.$('#p-on', box);
-  if (on) on.onclick = async () => { on.disabled = true; try { await enablePush(); H.toast('Benachrichtigungen aktiviert'); } catch (e) { H.toast(`<span class="bad">${H.esc(e.message)}</span>`); } renderPush(box); };
+  if (on) on.onclick = async () => {
+    on.disabled = true;
+    try {
+      if (app) { await pairApp(); setTimeout(() => { on.disabled = false; }, 4000); return; }
+      await enablePush(); H.toast('Benachrichtigungen aktiviert');
+    } catch (e) { H.toast(`<span class="bad">${H.esc(e.message)}</span>`); }
+    renderPush(box);
+  };
   if (!mine) return;
   H.$('#p-test', box).onclick = async () => { const r = await H.api('/api/push/test', { method: 'POST', json: { id: mine.id } }); H.toast(`<span class="${r.ok ? '' : 'bad'}">${H.esc(r.message)}</span>`); renderPush(box); };
-  H.$('#p-off', box).onclick = async () => { await H.api(`/api/push/subs/${mine.id}`, { method: 'DELETE' }); try { await sub.unsubscribe(); } catch {} renderPush(box); };
+  H.$('#p-off', box).onclick = async () => {
+    await H.api(`/api/push/subs/${mine.id}`, { method: 'DELETE' });
+    if (app) localStorage.removeItem('camspire_app_sid'); else { try { await sub.unsubscribe(); } catch {} }
+    renderPush(box);
+  };
   const p = mine.prefs;
   const zoneOpts = cams.flatMap((c) => [...Object.keys(c.zones || {}), ...(c.lines || [])].map((z) => [`${c.id}:${z}`, `${c.name} · ${z}`]));
   const save = async () => { await H.api(`/api/push/subs/${mine.id}`, { method: 'PATCH', json: { prefs: p } }); };
