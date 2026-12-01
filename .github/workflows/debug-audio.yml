@@ -1,0 +1,16 @@
+name: debug-audio
+on:
+  push:
+    branches: [debug/audio]
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: |
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q panns-inference onnx onnxruntime
+          cp tools/export_audio.py /tmp/export_audio.py
+          python tools/debug_audio.py
