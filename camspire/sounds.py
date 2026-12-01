@@ -22,7 +22,7 @@ log = logging.getLogger("camspire.sounds")
 # AudioSet-Klassen je Geräusch und Grund-Schwelle (bei min_score 0.35)
 CLASSES: dict[str, tuple[list[str], float]] = {
     "glass": (["Shatter", "Glass", "Breaking"], 0.25),
-    "smoke_alarm": (["Smoke detector, smoke alarm", "Fire alarm"], 0.30),
+    "smoke_alarm": (["Smoke detector, smoke alarm", "Fire alarm"], 0.25),
     "dog": (["Bark", "Dog", "Bow-wow", "Growling", "Yip"], 0.40),
     "scream": (["Screaming", "Shout", "Yell", "Children shouting", "Battle cry"], 0.35),
     "siren": (["Siren", "Police car (siren)", "Ambulance (siren)", "Fire engine, fire truck (siren)",
