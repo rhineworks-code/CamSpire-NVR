@@ -133,6 +133,15 @@ unter **Releases → „CamSpire Android-App“** bereit:
   Google Play Protect als gefährlich ein.) Zusätzlich
   prüft die App beim Start alle 12 Stunden selbst und meldet sich mit einer Benachrichtigung.
 
+### App-Sperre
+
+Unter **Mein Konto → App-Sperre** lässt sich CamSpire auf dem jeweiligen Gerät sperren: **sofort beim Verlassen**
+(dann zeigt auch die App-Übersicht nichts) oder **nach 5, 10 bzw. 30 Minuten** ohne Benutzung. Entsperren mit
+**PIN**, **Muster** und optional **Fingerabdruck/Gesicht** (über einen Passkey des Geräts, vom Server geprüft).
+PIN und Muster liegen nur als Hash auf dem Gerät; nach 5 Fehlversuchen wächst die Wartezeit. „Vergessen? Abmelden“
+setzt die Sperre zurück – danach ist eine normale Anmeldung mit Passwort nötig. Funktioniert in der App ebenso wie
+im Browser bzw. als installierte Web-App.
+
 ### Benachrichtigungen in der App
 
 Meldungen erscheinen als **„CamSpire“** (statt „Chrome“), mit eigenen Kanälen **Klingel** (Klingelton, Vollbild über
