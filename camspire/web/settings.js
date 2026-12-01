@@ -158,7 +158,16 @@ export async function settingsPage(helpers, editId = null) {
   document.addEventListener('click', closePick);
   H.$('#spick-cur').innerHTML = `<svg viewBox="0 0 24 24">${TAB_ICON[S.tab] || ''}</svg>${label[S.tab]}`;
   H.$$('#spick-menu button').forEach((x) => x.classList.toggle('on', x.dataset.t === S.tab));
-  H.$('#sb-save').onclick = () => save();
+  H.$('#sb-save').onclick = async () => {
+    // Nach dem Speichern liefert der Server ein neues Einstellungs-Objekt -> Felder neu daran binden,
+    // sonst landen weitere Änderungen im alten Objekt und die Speichern-Leiste erscheint nicht mehr.
+    const sc = document.scrollingElement, main = H.$('main');
+    const y = sc ? sc.scrollTop : 0, my = main ? main.scrollTop : 0;
+    if (await save()) {
+      renderTab();
+      setTimeout(() => { if (sc) sc.scrollTop = y; if (main) main.scrollTop = my; }, 60);
+    }
+  };
   H.$('#sb-reset').onclick = () => { S.cfg = JSON.parse(S.orig); renderTab(); updateBar(); };
   if (H.$('#imp')) H.$('#imp').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
