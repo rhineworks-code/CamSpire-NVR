@@ -71,10 +71,11 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY --from=models /models /models
-COPY --from=clip /clip /models
-COPY --from=audio /audio /models
-COPY camspire ./camspire
+# --link: Schichten unabhängig vom Unterbau -> bei Code-Änderungen muss der Build das große Image nicht erst laden
+COPY --link --from=models /models /models
+COPY --link --from=clip /clip /models
+COPY --link --from=audio /audio /models
+COPY --link camspire /app/camspire
 
 EXPOSE 5080 1984 8554 8555/tcp 8555/udp
 # Version (setzt GitHub Actions) – für „Nach Updates suchen“ in der App
