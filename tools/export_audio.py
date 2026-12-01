@@ -77,7 +77,8 @@ class Wrap(torch.nn.Module):
 
 
 dummy = torch.zeros(1, rate * 2)
-torch.onnx.export(Wrap(model), dummy, str(out / "audio.onnx"), input_names=["waveform"], output_names=["scores"],
+wrapped = Wrap(model).eval()          # eval: sonst setzt der Export danach den Trainingsmodus (Dropout) zurück
+torch.onnx.export(wrapped, dummy, str(out / "audio.onnx"), input_names=["waveform"], output_names=["scores"],
                   dynamic_axes={"waveform": {1: "samples"}}, opset_version=17, dynamo=False)
 
 labels = None
@@ -101,8 +102,9 @@ sess = ort.InferenceSession(str(out / "audio.onnx"), providers=["CPUExecutionPro
 t = np.arange(rate * 2) / rate
 tone = (0.3 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)[None]
 onnx_out = sess.run(None, {"waveform": tone})[0]
+wrapped.eval()
 with torch.no_grad():
-    torch_out = Wrap(model)(torch.from_numpy(tone)).numpy()
+    torch_out = wrapped(torch.from_numpy(tone)).numpy()
 print("Abweichung ONNX/torch:", float(np.abs(onnx_out - torch_out).max()))
 top = np.argsort(-onnx_out[0])[:3]
 print("Test 1 kHz-Ton ->", [(labels[i], round(float(onnx_out[0][i]), 3)) for i in top])
