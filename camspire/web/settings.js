@@ -106,6 +106,19 @@ function updateBar() {
 }
 
 // ---------------------------------------------------------------- Seite
+const TAB_SHORT = { alarm: 'Alarm & Kennz.', record: 'Aufnahme', ha: 'Home Assistant', account: 'Mein Konto' };
+const TAB_ICON = {
+  cameras: '<path d="M3 7h12v10H3zM15 10l6-3v10l-6-3"/>',
+  detect: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+  faces: '<circle cx="12" cy="9" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  alarm: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  record: '<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3"/>',
+  ha: '<path d="M3 11l9-7 9 7v9H3z"/><path d="M10 20v-6h4v6"/>',
+  access: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2 20c1-4 4-6 7-6s6 2 7 6M16 4a3.5 3.5 0 0 1 0 7M18 14c2 1 3.5 3 4 6"/>',
+  account: '<circle cx="12" cy="8" r="4"/><path d="M5 21c1.5-4 4-5.5 7-5.5s5.5 1.5 7 5.5"/>',
+};
+
 export async function settingsPage(helpers, editId = null) {
   H = helpers;
   initAccount(helpers);
@@ -120,13 +133,31 @@ export async function settingsPage(helpers, editId = null) {
   if (canCfg && S.meta.first_run && !Object.keys(S.cfg.cameras).length) S.tab = 'cameras';
   H.main.innerHTML = `
     <div class="page-head"><h1>${canCfg ? 'Einstellungen' : 'Mein Konto'}</h1><span class="spacer"></span>
-      ${canCfg ? `<a class="btn small" href="/api/settings/export">Exportieren</a>
-      <label class="btn small">Importieren<input type="file" accept=".yml,.yaml" hidden id="imp"></label>` : ''}</div>
+      ${canCfg ? `<a class="btn small" href="/api/settings/export" title="Einstellungen exportieren"><svg viewBox="0 0 24 24" class="ico"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="hide-sm">Exportieren</span></a>
+      <label class="btn small" title="Einstellungen importieren"><svg viewBox="0 0 24 24" class="ico"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></svg><span class="hide-sm">Importieren</span><input type="file" accept=".yml,.yaml" hidden id="imp"></label>` : ''}</div>
     <div class="tabs wide" id="stabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="stab-pick" id="spick">
+      <button class="stab-cur" id="spick-btn" aria-haspopup="true"><span id="spick-cur"></span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+      <div class="stab-menu" id="spick-menu" hidden>${tabs.map(([k, l]) => `<button data-t="${k}"><svg viewBox="0 0 24 24">${TAB_ICON[k] || ''}</svg><span>${TAB_SHORT[k] || l}</span></button>`).join('')}</div>
+    </div>
     <div id="stab"></div>
     <div class="savebar" id="savebar" hidden><span>Ungespeicherte Änderungen</span><span class="spacer"></span>
       <button class="btn" id="sb-reset">Verwerfen</button><button class="btn primary" id="sb-save">Speichern & übernehmen</button></div>`;
-  H.$$('#stabs button').forEach((b) => (b.onclick = () => { S.tab = b.dataset.t; H.$$('#stabs button').forEach((x) => x.classList.toggle('on', x === b)); renderTab(); }));
+  const label = Object.fromEntries(tabs);
+  const pick = (t) => {
+    S.tab = t;
+    H.$$('#stabs button').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+    H.$$('#spick-menu button').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+    H.$('#spick-cur').innerHTML = `<svg viewBox="0 0 24 24">${TAB_ICON[t] || ''}</svg>${label[t]}`;
+    H.$('#spick-menu').hidden = true; H.$('#spick').classList.remove('open');
+    renderTab();
+  };
+  H.$$('#stabs button, #spick-menu button').forEach((b) => (b.onclick = () => pick(b.dataset.t)));
+  H.$('#spick-btn').onclick = (e) => { e.stopPropagation(); const m = H.$('#spick-menu'); m.hidden = !m.hidden; H.$('#spick').classList.toggle('open', !m.hidden); };
+  const closePick = (e) => { if (!e.target.closest('#spick')) { const m = H.$('#spick-menu'); if (m) { m.hidden = true; H.$('#spick').classList.remove('open'); } } };
+  document.addEventListener('click', closePick);
+  H.$('#spick-cur').innerHTML = `<svg viewBox="0 0 24 24">${TAB_ICON[S.tab] || ''}</svg>${label[S.tab]}`;
+  H.$$('#spick-menu button').forEach((x) => x.classList.toggle('on', x.dataset.t === S.tab));
   H.$('#sb-save').onclick = () => save();
   H.$('#sb-reset').onclick = () => { S.cfg = JSON.parse(S.orig); renderTab(); updateBar(); };
   if (H.$('#imp')) H.$('#imp').onchange = async (e) => {
@@ -141,7 +172,7 @@ export async function settingsPage(helpers, editId = null) {
   if (editId && S.cfg.cameras[editId]) S.tab = 'cameras';
   renderTab();
   if (editId && S.cfg.cameras[editId]) openCameraEditor(editId);
-  return () => window.removeEventListener('beforeunload', beforeUnload);
+  return () => { window.removeEventListener('beforeunload', beforeUnload); document.removeEventListener('click', closePick); };
 }
 
 function renderTab() {

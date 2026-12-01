@@ -521,3 +521,27 @@ body.locked > *:not(#lock):not(#modal):not(#toasts) { visibility: hidden !import
 .pattern.bad .pt.on { fill: var(--danger); }
 .pattern.bad .pt-line { stroke: var(--danger); }
 .lock-modes { margin-top: 4px; }
+
+/* Einstellungen: Bereichs-Auswahl (mobil statt langer Leiste) */
+.stab-pick { display: none; position: relative; margin-bottom: 16px; }
+.btn .ico { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+@media (max-width: 860px) {
+  .tabs.wide { display: none !important; }
+  .stab-pick { display: block; }
+  .hide-sm { display: none; }
+  .page-head .btn.small { padding: 8px; }
+}
+.stab-cur { width: 100%; display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--text); font-size: 16px; font-weight: 600; cursor: pointer; }
+.stab-cur > span { flex: 1; display: flex; align-items: center; gap: 10px; text-align: left; }
+.stab-cur svg, .stab-menu svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.stab-cur > span svg { color: var(--accent); }
+.stab-cur > svg { transition: transform .2s; color: var(--muted); }
+.stab-pick.open .stab-cur > svg { transform: rotate(180deg); }
+.stab-menu { position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 30; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 18px 40px rgba(0,0,0,.45); }
+.stab-menu[hidden] { display: none; }
+.stab-menu button { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 12px 4px; border: 0; border-radius: 12px;
+  background: none; color: var(--muted); font-size: 12px; cursor: pointer; text-align: center; line-height: 1.2; }
+.stab-menu button.on { background: var(--panel-2); color: var(--text); }
+.stab-menu button.on svg { color: var(--accent); }
