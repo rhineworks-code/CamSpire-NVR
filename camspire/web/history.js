@@ -154,8 +154,11 @@ export async function historyPage(helpers, params = {}) {
   const viewSpan = () => tl.clientHeight * S.spp;
   async function ensureData(force = false) {
     const span = Math.max(viewSpan() * 2, 6 * 3600);
-    if (!force && S.t - span / 2 > S.win[0] && S.t + span / 4 < S.win[1]) return;
-    const a = S.t - span, b = Math.min(now() + 60, S.t + span);
+    // geladen werden muss, was sichtbar ist (Ansicht kann unabhängig von der Abspielposition gescrollt sein)
+    const lo = Math.min(S.t, viewTop() - viewSpan()), hi = Math.max(S.t, viewTop());
+    if (!force && lo - span / 4 > S.win[0] && hi + span / 8 < S.win[1]) return;
+    const mid = (lo + hi) / 2;
+    const a = Math.min(lo, mid - span), b = Math.min(now() + 60, Math.max(hi, mid + span));
     const r = await H.api(`/api/timeline?camera=${S.cam}&start=${a}&end=${b}`);
     S.ranges = r.ranges; S.events = r.events; S.first = r.first; S.pre = r.pre_roll; S.win = [a, b];
     renderEventStrip(); draw();
@@ -164,8 +167,21 @@ export async function historyPage(helpers, params = {}) {
   const nextRange = (t) => S.ranges.find(([a]) => a > t);
 
   // ---------------------------------------------------------------- Zeichnen
-  // Abspielposition: bei „jetzt“ ganz oben (wie gewohnt), beim Zurückblättern wandert sie bis 35 % nach unten
-  const playY = (h) => Math.round(Math.min(h * 0.35, Math.max(26, (now() - S.t) / S.spp + 26)));
+  // Ansicht und Abspielposition sind getrennt (wie bei Frigate): S.top = Zeit am oberen Rand der Zeitachse.
+  // Die rote Marke sitzt dort, wo S.t in der Ansicht liegt; Ziehen der Marke ändert die Zeit, Ziehen des
+  // Hintergrunds scrollt nur die Ansicht.
+  S.top = null; S.viewHold = 0;
+  let pill = null;       // rote Marke wird gerade gezogen (Zeit wählen)
+  const defaultTop = (h) => S.t + Math.min(h * 0.35, Math.max(26, (now() - S.t) / S.spp + 26)) * S.spp;
+  const viewTop = () => (S.top ?? defaultTop(tl.clientHeight || 600));
+  const playY = (h) => Math.round((viewTop() - S.t) / S.spp);
+  // Marke im Blick behalten (beim Abspielen, Springen) – außer der Nutzer scrollt gerade selbst
+  function follow(h) {
+    if (S.top === null) return;
+    if (pill || Date.now() < S.viewHold) return;
+    const py = (S.top - S.t) / S.spp;
+    if (py < h * 0.08 || py > h * 0.92) S.top = defaultTop(h);
+  }
   function draw() {
     cancelAnimationFrame(S.raf);
     S.raf = requestAnimationFrame(() => {
@@ -173,9 +189,12 @@ export async function historyPage(helpers, params = {}) {
       if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
-      const py = playY(h), ax = Math.round(w * 0.58);
-      const yOf = (t) => py + (S.t - t) / S.spp;
-      const tTop = S.t + py * S.spp, tBot = S.t - (h - py) * S.spp;
+      follow(h);
+      if (S.top === null) S.top = defaultTop(h);
+      S.top = Math.min(S.top, now() + h * 0.5 * S.spp);          // nicht beliebig weit in die Zukunft
+      const top = S.top, py = Math.round((top - S.t) / S.spp), ax = Math.round(w * 0.58);
+      const yOf = (t) => (top - t) / S.spp;
+      const tTop = top, tBot = top - h * S.spp;
       // Zukunft abdunkeln
       const yNow = yOf(now());
       if (yNow > 0) { ctx.fillStyle = 'rgba(255,255,255,.025)'; ctx.fillRect(0, 0, w, Math.min(h, yNow)); }
@@ -221,14 +240,25 @@ export async function historyPage(helpers, params = {}) {
       });
       // Jetzt-Linie
       if (yNow >= 0 && yNow <= h) { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#f87171aa'; ctx.beginPath(); ctx.moveTo(0, yNow); ctx.lineTo(w, yNow); ctx.stroke(); ctx.setLineDash([]); }
-      // Abspielposition
-      ctx.fillStyle = '#ef4444'; ctx.fillRect(0, py - 1, w, 2);
+      // Abspielposition (rote Marke – zum Ziehen); außerhalb der Ansicht: Pfeil am Rand
       const label = hms(S.t);
       ctx.font = '700 12px Inter, system-ui, sans-serif';
       const tw = ctx.measureText(label).width + 18;
       const lx = Math.min(w - tw - 4, Math.max(4, ax - tw / 2));
-      ctx.beginPath(); ctx.roundRect(lx, py - 11, tw, 22, 11); ctx.fill();
-      ctx.fillStyle = '#fff'; ctx.fillText(label, lx + 9, py + 1);
+      ctx.fillStyle = '#ef4444';
+      if (py >= -11 && py <= h + 11) {
+        ctx.fillRect(0, py - 1, w, 2);
+        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = pill ? 10 : 4;
+        ctx.beginPath(); ctx.roundRect(lx, py - 11, tw, 22, 11); ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = '#fff'; ctx.fillText(label, lx + 9, py + 1);
+        S.pillBox = [lx - 6, py - 16, lx + tw + 6, py + 16];
+      } else {
+        const up = py < 0, y = up ? 14 : h - 14;
+        ctx.beginPath(); ctx.roundRect(lx, y - 11, tw, 22, 11); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText((up ? '▲ ' : '▼ ') + label, lx + 6, y + 1);
+        S.pillBox = null; S.edgeBox = [lx, y - 11, lx + tw, y + 11];
+      }
       clock.textContent = `${new Date(S.t * 1000).toLocaleDateString('de-DE')} ${hms(S.t)}`;
     });
   }
@@ -256,7 +286,7 @@ export async function historyPage(helpers, params = {}) {
     S.tile = H.camTile(cam, { big: true }); liveBox.append(S.tile);
     clearInterval(S.liveTimer);
     S.liveTimer = setInterval(() => { S.t = now(); draw(); }, 1000);
-    S.t = now(); badge.textContent = 'LIVE'; badge.className = 'hist-badge live'; await ensureData(true); draw();
+    S.t = now(); S.top = null; S.viewHold = 0; badge.textContent = 'LIVE'; badge.className = 'hist-badge live'; await ensureData(true); draw();
   }
   function destroyHls() { if (S.hls) { S.hls.destroy(); S.hls = null; } S.frags = []; S.pl = [0, 0]; video.removeAttribute('src'); }
 
@@ -264,7 +294,9 @@ export async function historyPage(helpers, params = {}) {
     clearTimeout(seekTimer);
     const token = ++S.seq;                       // nur die letzte Anfrage zählt
     if (S.live) stopLive();
-    S.t = Math.min(t, now()); draw();
+    S.t = Math.min(t, now());
+    { const h = tl.clientHeight, py = (viewTop() - S.t) / S.spp; if (py < 0 || py > h) { S.top = null; S.viewHold = 0; } }   // Sprung außerhalb der Ansicht -> mitnehmen
+    draw();
     await ensureData();
     if (token !== S.seq) return;
     const r = rangeAt(S.t);
@@ -337,32 +369,89 @@ export async function historyPage(helpers, params = {}) {
   const setPlayIcon = () => { H.$('#h-play').textContent = S.playing && !S.live ? '⏸' : '▶'; };
 
   // ---------------------------------------------------------------- Bedienung Zeitachse
-  let drag = null;
+  let drag = null;       // Hintergrund ziehen = Ansicht scrollen
+  let edgeRaf = 0;
+  const holdView = () => { S.viewHold = Date.now() + 6000; };
+  const yIn = (e) => e.clientY - cv.getBoundingClientRect().top;
+  const inBox = (b, e) => { if (!b) return false; const r = cv.getBoundingClientRect(); const x = e.clientX - r.left, y = e.clientY - r.top; return x >= b[0] && x <= b[2] && y >= b[1] && y <= b[3]; };
+  const onPill = (e) => {
+    if (inBox(S.pillBox, e)) return true;
+    const py = playY(tl.clientHeight);                   // auch die rote Linie selbst greifen (±10 px)
+    return py >= 0 && py <= tl.clientHeight && Math.abs(yIn(e) - py) <= (e.pointerType === 'touch' ? 24 : 10);   // Finger: größerer Griffbereich
+  };
+  function pillTo(y) {
+    const h = tl.clientHeight;
+    S.t = Math.min(now(), S.top - Math.max(0, Math.min(h, y)) * S.spp);
+    draw(); ensureData();
+  }
+  // Marke nahe am oberen/unteren Rand -> Zeitachse scrollt mit (schneller, je näher am Rand)
+  function edgeLoop() {
+    cancelAnimationFrame(edgeRaf);
+    if (!pill) return;
+    const h = tl.clientHeight, y = pill.y, zone = Math.min(70, h * 0.15);
+    let v = 0;
+    if (y < zone) v = (zone - y) / zone;
+    else if (y > h - zone) v = -(y - (h - zone)) / zone;
+    if (v) {
+      S.top = Math.min(now() + h * 0.5 * S.spp, S.top + v * v * Math.sign(v) * 6 * S.spp);   // max. ~6 px pro Bild
+      pillTo(y);
+    }
+    edgeRaf = requestAnimationFrame(edgeLoop);
+  }
   const scheduleSeek = () => { clearTimeout(seekTimer); seekTimer = setTimeout(() => seek(S.t), 280); };
   cv.addEventListener('wheel', (e) => {
     e.preventDefault();
-    if (e.ctrlKey || e.metaKey) { zoom(e.deltaY > 0 ? 1.25 : 0.8); return; }
-    if (S.live) stopLive();
-    S.t = Math.min(now(), S.t - e.deltaY * S.spp * 0.6); S.seq++; draw(); ensureData(); scheduleSeek();
+    if (e.ctrlKey || e.metaKey) { zoom(e.deltaY > 0 ? 1.25 : 0.8, yIn(e)); return; }
+    S.top = viewTop() - e.deltaY * S.spp * 0.6; holdView(); draw(); ensureData();      // nur die Ansicht scrollen
   }, { passive: false });
-  cv.addEventListener('pointerdown', (e) => { drag = { y: e.clientY, t: S.t, moved: false, wasPlaying: S.playing }; cv.setPointerCapture(e.pointerId); });
   cv.addEventListener('pointermove', (e) => {
+    if (!pill && !drag) { cv.style.cursor = onPill(e) ? 'ns-resize' : 'grab'; }
+  });
+  cv.addEventListener('pointerdown', (e) => {
+    cv.setPointerCapture(e.pointerId);
+    S.top = viewTop();
+    if (inBox(S.edgeBox, e) && !S.pillBox) { S.top = defaultTop(tl.clientHeight); draw(); return; }   // Pfeil: zur Marke springen
+    if (onPill(e)) {
+      pill = { y: yIn(e), wasPlaying: S.playing, off: yIn(e) - playY(tl.clientHeight) };
+      S.dragging = true; if (S.live) stopLive(); video.pause();
+      cv.style.cursor = 'grabbing'; edgeLoop(); draw();
+      return;
+    }
+    drag = { y: e.clientY, top: S.top, moved: false };
+    cv.style.cursor = 'grabbing';
+  });
+  cv.addEventListener('pointermove', (e) => {
+    if (pill) { pill.y = yIn(e) - pill.off; pillTo(pill.y); return; }
     if (!drag) return;
     const dy = e.clientY - drag.y;
-    if (Math.abs(dy) > 3) { drag.moved = true; S.dragging = true; if (S.live) stopLive(); video.pause(); }
-    if (drag.moved) { S.t = Math.min(now(), drag.t + dy * S.spp); draw(); ensureData(); }
+    if (Math.abs(dy) > 3) drag.moved = true;
+    if (drag.moved) { S.top = drag.top + dy * S.spp; holdView(); draw(); ensureData(); }
   });
-  cv.addEventListener('pointerup', (e) => {
+  const release = (e) => {
+    cv.style.cursor = '';
+    if (pill) {
+      const p = pill; pill = null; S.dragging = false; cancelAnimationFrame(edgeRaf); holdView();
+      seek(S.t, p.wasPlaying); draw(); return;
+    }
     if (!drag) return;
-    const d = drag; drag = null; S.dragging = false;
-    if (d.moved) { seek(S.t, d.wasPlaying); return; }
+    const d = drag; drag = null;
+    if (d.moved || e.type === 'pointercancel') return;
     // Klick: auf Ereignis-Marker springen, sonst an die Stelle
-    const r = cv.getBoundingClientRect(); const y = e.clientY - r.top; const py = playY(tl.clientHeight);
-    const t = S.t + (py - y) * S.spp;
+    const t = S.top - yIn(e) * S.spp;
     const hit = S.events.find((ev) => Math.abs(t - ev.start_ts) < 8 * S.spp || (t >= ev.start_ts && t <= (ev.end_ts || now())));
-    seek(hit ? hit.start_ts - S.pre : t, true);
-  });
-  function zoom(f) { S.spp = Math.min(240, Math.max(0.5, S.spp * f)); ensureData(); draw(); }
+    holdView();
+    seek(Math.min(now(), hit ? hit.start_ts - S.pre : t), true);
+  };
+  cv.addEventListener('pointerup', release);
+  cv.addEventListener('pointercancel', release);
+  function zoom(f, anchorY = null) {
+    const h = tl.clientHeight;
+    const y = anchorY ?? Math.max(0, Math.min(h, playY(h)));     // Zoom um Mauszeiger bzw. die Marke
+    const tAt = viewTop() - y * S.spp;
+    S.spp = Math.min(240, Math.max(0.5, S.spp * f));
+    S.top = tAt + y * S.spp;
+    ensureData(); draw();
+  }
   H.$('#h-zin').onclick = () => zoom(0.66);
   H.$('#h-zout').onclick = () => zoom(1.5);
   new ResizeObserver(draw).observe(tl);
