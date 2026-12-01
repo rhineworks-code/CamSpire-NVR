@@ -172,9 +172,9 @@ def register(app: FastAPI, ctx, paths, db) -> None:
     # (Passkey-Prüfung wie bei der Anmeldung, aber ohne neue Sitzung – nur für den angemeldeten Benutzer)
     @app.post("/api/me/unlock/options")
     def unlock_options(request: Request):
-        _me(request)
+        me = _me(request)
         rp_id, _, _ = _origin(request)
-        return auth.passkey_login_options(rp_id)
+        return auth.passkey_login_options(rp_id, me.id)
 
     @app.post("/api/me/unlock/verify")
     def unlock_verify(body: PasskeyVerifyIn, request: Request):

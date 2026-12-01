@@ -117,7 +117,8 @@ export function lock() {
   const bio = el.querySelector('#lk-bio');
   if (bio) {
     bio.onclick = () => biometric(msg);
-    // automatisch anbieten, sobald die Seite sichtbar ist
+    // automatisch anbieten, sobald die Seite sichtbar ist (abschaltbar)
+    if (c.bioAuto === false) return;
     const auto = () => { if (!document.hidden && shown) { document.removeEventListener('visibilitychange', auto); biometric(msg); } };
     if (!document.hidden) setTimeout(auto, 300); else document.addEventListener('visibilitychange', auto);
   }
@@ -238,6 +239,8 @@ export function lockSettings(box) {
         <button class="btn small" id="lk-pat">${c.pattern ? 'Ändern' : 'Festlegen'}</button>${c.pattern ? '<button class="btn small danger" data-rm="pattern">Entfernen</button>' : ''}</div></div>
       <div class="li"><div><b>Fingerabdruck / Gesicht</b><small>${bioPossible ? 'über einen Passkey dieses Geräts (siehe oben „Passkey hinzufügen“) – PIN oder Muster bleiben als Ersatz' : 'nur über HTTPS bzw. in der App möglich'}</small></div>
         <button type="button" class="switch${c.bio ? ' on' : ''}" id="lk-bio" ${bioPossible ? '' : 'disabled'}></button></div>
+      ${c.bio ? `<div class="li"><div><b>Fingerabdruck sofort abfragen</b><small>aus = erst nach Tippen auf „Mit Fingerabdruck“</small></div>
+        <button type="button" class="switch${c.bioAuto !== false ? ' on' : ''}" id="lk-bioauto"></button></div>` : ''}
     </div>
     ${!c.pin && !c.pattern ? '<p class="muted small" style="margin:10px 0 0">Lege zuerst eine PIN oder ein Muster fest – dann wählst du oben, wann gesperrt wird.</p>' : ''}
     ${enabled(c) ? '<div class="row-actions" style="margin-top:10px"><button class="btn small" id="lk-test">Jetzt sperren</button></div>' : ''}`;
@@ -274,6 +277,8 @@ export function lockSettings(box) {
     }
     save({ ...cur, bio: want }); redraw();
   };
+  const ba = box.querySelector('#lk-bioauto');
+  if (ba) ba.onclick = () => { const cur = load(); save({ ...cur, bioAuto: cur.bioAuto === false }); redraw(); };
   const t = box.querySelector('#lk-test');
   if (t) t.onclick = () => lock();
 }

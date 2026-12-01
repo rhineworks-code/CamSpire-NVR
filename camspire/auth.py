@@ -379,11 +379,20 @@ class Auth:
                         "VALUES (?,?,?,?,?,?,?)", (user.id, v.credential_id, v.credential_public_key, v.sign_count,
                                                    rp_id, (name or "Passkey").strip()[:60], time.time()))
 
-    def passkey_login_options(self, rp_id: str) -> dict:
+    def passkey_login_options(self, rp_id: str, uid: int | None = None) -> dict:
+        """uid gesetzt (App-Sperre): nur die Passkeys dieses Benutzers erlauben – Android springt dann direkt
+        zum Fingerabdruck, statt erst „Gespeicherten Passkey verwenden?“ mit Kontoauswahl zu zeigen."""
         from webauthn import generate_authentication_options, options_to_json
-        from webauthn.helpers.structs import UserVerificationRequirement
-        cid, ch = self._challenge(None)
-        opts = generate_authentication_options(rp_id=rp_id, challenge=ch,
+        from webauthn.helpers.structs import (AuthenticatorTransport, PublicKeyCredentialDescriptor,
+                                              UserVerificationRequirement)
+        cid, ch = self._challenge(uid)
+        allow = None
+        if uid is not None:
+            rows = self.db.query("SELECT credential_id FROM passkeys WHERE user_id=? AND (rp_id=? OR rp_id IS NULL)", (uid, rp_id))
+            allow = [PublicKeyCredentialDescriptor(id=bytes(r["credential_id"]),
+                                                   transports=[AuthenticatorTransport.INTERNAL, AuthenticatorTransport.HYBRID])
+                     for r in rows] or None
+        opts = generate_authentication_options(rp_id=rp_id, challenge=ch, allow_credentials=allow,
                                                user_verification=UserVerificationRequirement.REQUIRED)
         return {"challenge_id": cid, "options": json.loads(options_to_json(opts))}
 
