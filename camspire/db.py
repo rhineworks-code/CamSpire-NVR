@@ -111,6 +111,10 @@ class Database:
         with self.lock:
             return self.conn.execute(sql, tuple(params))
 
+    def executemany(self, sql: str, rows: list) -> None:
+        with self.lock:
+            self.conn.executemany(sql, rows)
+
     def query(self, sql: str, params: Iterable[Any] = ()) -> list[dict[str, Any]]:
         with self.lock:
             return [dict(r) for r in self.conn.execute(sql, tuple(params)).fetchall()]

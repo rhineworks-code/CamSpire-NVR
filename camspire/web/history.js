@@ -104,7 +104,7 @@ export async function historyPage(helpers, params = {}) {
     ranges: [], events: [], win: [0, 0], first: null, pre: 5,
     playing: false, live: !params.t, speed: 1,
     hls: null, frags: [], pl: [0, 0], loading: false, seq: 0, dragging: false, liveTimer: null, raf: 0,
-    multi: false, sel: [], followers: [],
+    multi: false, sel: [], followers: [], act: [], actStep: 10,
   };
   try { const saved = JSON.parse(localStorage.getItem('camspire_hist_multi') || 'null'); if (saved?.length > 1) { S.multi = true; S.sel = saved.filter((id) => all.some((c) => c.id === id)).slice(0, 4); } } catch {}
   if (S.multi && S.sel.length > 1) { if (params.cam && S.sel.includes(params.cam)) S.sel = [params.cam, ...S.sel.filter((x) => x !== params.cam)]; S.cam = S.sel[0]; } else { S.multi = false; S.sel = [S.cam]; }
@@ -120,7 +120,9 @@ export async function historyPage(helpers, params = {}) {
         <div class="hist-player">
           <video id="h-video" playsinline muted></video>
           <div class="hist-live" id="h-live"></div>
+          <img class="hist-prev" id="h-prev" alt="" hidden>
           <div class="hist-clock" id="h-clock"></div>
+          <div class="hist-dragtime" id="h-dragtime" hidden></div>
           <div class="hist-gap" id="h-gap" hidden></div>
           <div class="hist-badge" id="h-badge"></div>
           <div class="hist-sub-name main" id="h-mainname"></div>
@@ -141,7 +143,7 @@ export async function historyPage(helpers, params = {}) {
       </div>
       <div class="hist-tl" id="h-tl">
         <canvas id="h-canvas"></canvas>
-        <div class="tl-zoom"><button class="btn icon small" id="h-zin" title="Hineinzoomen">+</button><button class="btn icon small" id="h-zout" title="Herauszoomen">−</button></div>
+        <div class="tl-zoom"><button class="tl-zbtn" id="h-zin" title="Hineinzoomen"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8 11h6M11 8v6"/></svg></button><button class="tl-zbtn" id="h-zout" title="Herauszoomen"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5M8 11h6"/></svg></button></div>
       </div>
     </div>`;
 
@@ -161,6 +163,7 @@ export async function historyPage(helpers, params = {}) {
     const a = Math.min(lo, mid - span), b = Math.min(now() + 60, Math.max(hi, mid + span));
     const r = await H.api(`/api/timeline?camera=${S.cam}&start=${a}&end=${b}`);
     S.ranges = r.ranges; S.events = r.events; S.first = r.first; S.pre = r.pre_roll; S.win = [a, b];
+    S.act = r.activity || []; S.actStep = r.activity_step || 10;
     renderEventStrip(); draw();
   }
   const rangeAt = (t) => S.ranges.find(([a, b]) => t >= a - 0.5 && t < b);
@@ -189,70 +192,92 @@ export async function historyPage(helpers, params = {}) {
       if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px'; }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, w, h);
+      const cx = Math.round(w / 2);
       follow(h);
       if (S.top === null) S.top = defaultTop(h);
       S.top = Math.min(S.top, now() + h * 0.5 * S.spp);          // nicht beliebig weit in die Zukunft
-      const top = S.top, py = Math.round((top - S.t) / S.spp), ax = Math.round(w * 0.58);
+      const top = S.top, py = Math.round((top - S.t) / S.spp);
       const yOf = (t) => (top - t) / S.spp;
       const tTop = top, tBot = top - h * S.spp;
-      // Zukunft abdunkeln
+      // ---- Frigate-Stil: Hintergrund-Bänder, feine Zeitstriche, gelbe Aktivitäts-Balken
+      // keine Aufnahme = dunkler, Aufnahme = Grundton, Ereignis = rötlich getönt
+      ctx.fillStyle = '#0a0d17'; ctx.fillRect(0, 0, w, h);
+      for (const [a, b] of S.ranges) {
+        const y1 = yOf(b), y2 = yOf(a); if (y2 < 0 || y1 > h) continue;
+        ctx.fillStyle = '#151a2b'; ctx.fillRect(0, y1, w, Math.max(1, y2 - y1));
+      }
+      for (const e of S.events) {
+        const y1 = yOf((e.end_ts || now()) + 2), y2 = yOf(e.start_ts - 2); if (y2 < 0 || y1 > h) continue;
+        ctx.fillStyle = 'rgba(190, 60, 70, .26)'; ctx.fillRect(0, y1, w, Math.max(2, y2 - y1));
+      }
+      // Zukunft
       const yNow = yOf(now());
-      if (yNow > 0) { ctx.fillStyle = 'rgba(255,255,255,.025)'; ctx.fillRect(0, 0, w, Math.min(h, yNow)); }
-      // Raster
+      if (yNow > 0) { ctx.fillStyle = 'rgba(255,255,255,.03)'; ctx.fillRect(0, 0, w, Math.min(h, yNow)); }
+      // Zeitstriche links
       const minPx = 60 / S.spp;
-      const minor = minPx >= 6 ? 60 : minPx >= 1.2 ? 300 : 900;
-      const major = minPx >= 6 ? 900 : minPx >= 2 ? 1800 : minPx >= 0.5 ? 3600 : 3 * 3600;
+      const minor = minPx >= 24 ? 15 : minPx >= 6 ? 60 : minPx >= 1.2 ? 300 : 900;
+      const major = minPx >= 24 ? 300 : minPx >= 6 ? 900 : minPx >= 2 ? 1800 : minPx >= 0.5 ? 3600 : 3 * 3600;
       const tz = new Date().getTimezoneOffset() * 60;
-      ctx.font = '11px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle';
+      ctx.font = '10px Inter, system-ui, sans-serif'; ctx.textBaseline = 'middle';
       for (let t = Math.floor((tBot - tz) / minor) * minor + tz; t <= tTop; t += minor) {
-        const y = yOf(t); const isMaj = ((t - tz) % major + major) % major === 0;
-        const isMid = ((t - tz) % (minor * 5) + minor * 5) % (minor * 5) === 0;
-        ctx.fillStyle = isMaj ? '#5b6788' : '#33405f';
-        ctx.fillRect(0, y, isMaj ? 18 : isMid ? 12 : 7, 1);
+        const y = Math.round(yOf(t)) + .5; const isMaj = ((t - tz) % major + major) % major === 0;
+        ctx.fillStyle = isMaj ? '#6b7592' : '#3a4460';
+        ctx.fillRect(0, y, isMaj ? 14 : 7, 1);
         if (isMaj) {
           const d = new Date(t * 1000);
-          ctx.fillStyle = '#8a94b0';
-          ctx.fillText(d.getHours() === 0 && d.getMinutes() === 0 ? dayLabel(t) : hm(t), 22, y);
+          ctx.fillStyle = '#7f89a6';
+          ctx.fillText(d.getHours() === 0 && d.getMinutes() === 0 ? dayLabel(t) : hm(t), 18, y);
         }
       }
-      // Achse
-      ctx.fillStyle = '#26314e'; ctx.fillRect(ax - 1, 0, 2, h);
-      // Aufnahmen
-      for (const [a, b, ev] of S.ranges) {
-        const y1 = yOf(b), y2 = yOf(a); if (y2 < 0 || y1 > h) continue;
-        ctx.fillStyle = ev ? 'rgba(94,234,212,.75)' : 'rgba(120,140,200,.55)';
-        ctx.fillRect(ax - 3, y1, 6, Math.max(1, y2 - y1));
-      }
-      // Ereignisse
-      S.events.forEach((e) => {
-        const end = e.end_ts || now(); const y1 = yOf(end), y2 = yOf(e.start_ts);
-        if (y2 < -10 || y1 > h + 10) return;
-        const c = GCOL[e.grp] || '#ccc';
-        ctx.fillStyle = c; ctx.globalAlpha = .9;
-        ctx.fillRect(ax + 6, y1, 4, Math.max(2, y2 - y1));
-        ctx.fillRect(ax - 14, y2 - 1.5, 28, 3);                   // Marker am Beginn
-        ctx.globalAlpha = 1;
-        if (minPx >= 4 && (y2 - y1) > -1) {
-          ctx.fillStyle = c; ctx.font = '600 10px Inter, system-ui, sans-serif';
-          const txt = e.sub_label || LABEL[e.label] || e.label;
-          ctx.fillText(txt, ax + 14, y2 - 6);
+      // gelbe Aktivitäts-Balken: je breiter, desto mehr Bewegung (wie Frigate)
+      const pitch = 6, barH = 3.2, maxW = Math.min(46, w * 0.16), minW = 5;
+      const binS = pitch * S.spp;
+      const lvlOf = (m, o) => Math.min(1, Math.sqrt(Math.max(m, 0) / 0.06)) * 0.85 + Math.min(1, o / 3) * 0.15;
+      const bins = new Map();
+      const step = S.actStep || 10;
+      if (binS >= step) {                         // herausgezoomt: mehrere Messwerte je Balken -> Maximum
+        for (const [t, m, o] of S.act) {
+          const k = Math.floor((top - t) / binS), lvl = lvlOf(m, o);
+          if (lvl > (bins.get(k) ?? -1)) bins.set(k, lvl);
         }
-      });
+      } else {                                    // hineingezoomt: jeder Balken nimmt den Messwert seines Zeitschritts
+        const byTs = new Map(S.act.map(([t, m, o]) => [t, lvlOf(m, o)]));
+        const kMax = Math.ceil(h / pitch) + 1;
+        for (let k = 0; k <= kMax; k++) {
+          const t = top - (k + 0.5) * binS, v = byTs.get(Math.floor(t / step) * step);
+          if (v !== undefined) bins.set(k, v);
+        }
+      }
+      const recAt = (t) => S.ranges.some(([a, b]) => t >= a && t < b);
+      for (let k = 0, y = pitch / 2; y < h + pitch; k++, y += pitch) {
+        const t = top - (k + 0.5) * binS;
+        if (t > now()) continue;
+        const lvl = bins.get(k);
+        if (lvl === undefined) {
+          if (recAt(t)) { ctx.fillStyle = 'rgba(234,179,8,.35)'; ctx.beginPath(); ctx.arc(cx, y, 1.3, 0, 7); ctx.fill(); }
+          continue;
+        }
+        const bw = lvl < 0.02 ? 3 : minW + (maxW - minW) * lvl;
+        ctx.fillStyle = lvl < 0.02 ? 'rgba(234,179,8,.45)' : `rgba(250,190,20,${0.65 + 0.35 * lvl})`;
+        ctx.beginPath(); ctx.roundRect(cx - bw / 2, y - barH / 2, bw, barH, barH / 2); ctx.fill();
+      }
       // Jetzt-Linie
-      if (yNow >= 0 && yNow <= h) { ctx.setLineDash([3, 3]); ctx.strokeStyle = '#f87171aa'; ctx.beginPath(); ctx.moveTo(0, yNow); ctx.lineTo(w, yNow); ctx.stroke(); ctx.setLineDash([]); }
+      if (yNow >= 0 && yNow <= h) { ctx.setLineDash([3, 3]); ctx.strokeStyle = 'rgba(248,113,113,.55)'; ctx.beginPath(); ctx.moveTo(0, yNow); ctx.lineTo(w, yNow); ctx.stroke(); ctx.setLineDash([]); }
       // Abspielposition (rote Marke – zum Ziehen); außerhalb der Ansicht: Pfeil am Rand
       const label = hms(S.t);
-      ctx.font = '700 12px Inter, system-ui, sans-serif';
-      const tw = ctx.measureText(label).width + 18;
-      const lx = Math.min(w - tw - 4, Math.max(4, ax - tw / 2));
-      ctx.fillStyle = '#ef4444';
+      ctx.font = '700 11px Inter, system-ui, sans-serif';
+      const tw = ctx.measureText(label).width + 16;
+      const lx = Math.round(cx - tw / 2);
+      ctx.fillStyle = '#dc2626';
       if (py >= -11 && py <= h + 11) {
         ctx.fillRect(0, py - 1, w, 2);
-        ctx.shadowColor = 'rgba(0,0,0,.45)'; ctx.shadowBlur = pill ? 10 : 4;
-        ctx.beginPath(); ctx.roundRect(lx, py - 11, tw, 22, 11); ctx.fill();
-        ctx.shadowBlur = 0;
-        ctx.fillStyle = '#fff'; ctx.fillText(label, lx + 9, py + 1);
-        S.pillBox = [lx - 6, py - 16, lx + tw + 6, py + 16];
+        S.pillBox = [lx - 10, py - 16, lx + tw + 10, py + 16];
+        if (!pill) {                                  // beim Ziehen steht die Zeit groß über dem Video
+          ctx.shadowColor = 'rgba(0,0,0,.5)'; ctx.shadowBlur = 6;
+          ctx.beginPath(); ctx.roundRect(lx, py - 10, tw, 20, 10); ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#fff'; ctx.fillText(label, lx + 8, py + 1);
+        }
       } else {
         const up = py < 0, y = up ? 14 : h - 14;
         ctx.beginPath(); ctx.roundRect(lx, y - 11, tw, 22, 11); ctx.fill();
@@ -379,11 +404,32 @@ export async function historyPage(helpers, params = {}) {
     const py = playY(tl.clientHeight);                   // auch die rote Linie selbst greifen (±10 px)
     return py >= 0 && py <= tl.clientHeight && Math.abs(yIn(e) - py) <= (e.pointerType === 'touch' ? 24 : 10);   // Finger: größerer Griffbereich
   };
+  // Vorschau beim Ziehen: Standbild aus der Aufnahme zur Zeit unter der Marke (neueste Anfrage gewinnt)
+  const prevImg = H.$('#h-prev'), dragTime = H.$('#h-dragtime');
+  const pv = { busy: false, want: null, shown: null };
+  function previewAt(t) {
+    pv.want = Math.round(t);
+    if (pv.busy || pv.want === pv.shown) return;
+    if (!rangeAt(pv.want)) { prevImg.hidden = true; gap.hidden = false; gap.textContent = 'Keine Aufnahme'; pv.shown = pv.want; return; }
+    gap.hidden = true;
+    pv.busy = true;
+    const t0 = pv.want;
+    const img = new Image();
+    img.onload = () => { pv.busy = false; pv.shown = t0; if (pill) { prevImg.src = img.src; prevImg.hidden = false; } if (pill && pv.want !== t0) previewAt(pv.want); };
+    img.onerror = () => { pv.busy = false; pv.shown = t0; if (pill && pv.want !== t0) previewAt(pv.want); };
+    img.src = `/api/cameras/${S.cam}/frame_at.jpg?t=${t0}&w=${Math.min(960, Math.round((video.clientWidth || 640) * (devicePixelRatio || 1)))}`;
+  }
   function pillTo(y) {
     const h = tl.clientHeight;
     S.t = Math.min(now(), S.top - Math.max(0, Math.min(h, y)) * S.spp);
+    dragTime.textContent = hms(S.t);
+    previewAt(S.t);
     draw(); ensureData();
   }
+  // Vorschau ausblenden, sobald das Video an der neuen Stelle steht
+  const hidePreview = () => { prevImg.hidden = true; };
+  video.addEventListener('seeked', () => { if (!pill) setTimeout(hidePreview, 60); });
+  video.addEventListener('playing', () => { if (!pill) hidePreview(); });
   // Marke nahe am oberen/unteren Rand -> Zeitachse scrollt mit (schneller, je näher am Rand)
   function edgeLoop() {
     cancelAnimationFrame(edgeRaf);
@@ -414,6 +460,7 @@ export async function historyPage(helpers, params = {}) {
     if (onPill(e)) {
       pill = { y: yIn(e), wasPlaying: S.playing, off: yIn(e) - playY(tl.clientHeight) };
       S.dragging = true; if (S.live) stopLive(); video.pause();
+      dragTime.textContent = hms(S.t); dragTime.hidden = false; pv.shown = null;
       cv.style.cursor = 'grabbing'; edgeLoop(); draw();
       return;
     }
@@ -431,6 +478,8 @@ export async function historyPage(helpers, params = {}) {
     cv.style.cursor = '';
     if (pill) {
       const p = pill; pill = null; S.dragging = false; cancelAnimationFrame(edgeRaf); holdView();
+      dragTime.hidden = true;
+      setTimeout(hidePreview, 4000);                    // Sicherheitsnetz, falls kein „seeked“ kommt
       seek(S.t, p.wasPlaying); draw(); return;
     }
     if (!drag) return;

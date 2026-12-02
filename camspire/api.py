@@ -444,8 +444,45 @@ def create_app(ctx) -> FastAPI:
         for e in evs:
             e["thumb_url"] = f"/media/{e['thumb']}" if e.get("thumb") else None
         first = db.one("SELECT MIN(start_ts) AS t FROM segments WHERE camera=?", (camera,))
+        act = getattr(ctx, "activity", None)
+        step = max(10, (end - start) / 4000)                 # höchstens ~4000 Werte
         return {"ranges": merge_ranges(segs), "events": evs, "first": first["t"] if first else None,
-                "now": time.time(), "pre_roll": ctx.cfg.record.pre_roll}
+                "now": time.time(), "pre_roll": ctx.cfg.record.pre_roll,
+                "activity": act.query(camera, start, end, step) if act else [], "activity_step": max(10, int(step // 10 * 10))}
+
+    # Vorschaubild zu einem beliebigen Zeitpunkt (für das Ziehen der Zeitmarke im Verlauf)
+    _frame_cache: dict = {}
+
+    @app.get("/api/cameras/{cid}/frame_at.jpg")
+    def frame_at(cid: str, t: float, w: int = 480):
+        w = max(160, min(int(w), 1280))
+        key = (cid, round(t * 2) / 2, w)
+        hit = _frame_cache.get(key)
+        if hit:
+            return Response(hit, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
+        s = db.one("SELECT root, path, start_ts, end_ts FROM segments WHERE camera=? AND start_ts<=? AND end_ts>? "
+                   "ORDER BY start_ts DESC LIMIT 1", (cid, t, t))
+        if not s:
+            raise HTTPException(404, "Keine Aufnahme zu dieser Zeit")
+        p = ctx.storage.resolve(s["root"], s["path"])
+        if not p.exists():
+            raise HTTPException(404, "Segment nicht gefunden")
+        off = max(0.0, t - s["start_ts"])
+        # Spulen nach dem Öffnen (genau; bei MPEG-TS mit langen GOPs liefert Vorab-Spulen oft kein Bild)
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(p), "-ss", f"{off:.2f}",
+                            "-frames:v", "1", "-vf", f"scale={w}:-2", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
+                           capture_output=True, timeout=15)
+        if r.returncode == 0 and not r.stdout and off > 0.5:     # Zeit liegt hinter dem letzten Bild -> letztes Bild
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-sseof", "-0.5", "-i", str(p),
+                                "-frames:v", "1", "-vf", f"scale={w}:-2", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
+                               capture_output=True, timeout=15)
+        if r.returncode != 0 or not r.stdout:
+            raise HTTPException(500, "Bild konnte nicht gelesen werden")
+        if len(_frame_cache) > 400:
+            for k in list(_frame_cache)[:100]:
+                _frame_cache.pop(k, None)
+        _frame_cache[key] = r.stdout
+        return Response(r.stdout, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
 
     @app.get("/api/cameras/{cid}/vod.m3u8")
     def vod(cid: str, start: float, end: float):
