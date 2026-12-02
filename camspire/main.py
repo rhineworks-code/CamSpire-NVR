@@ -92,6 +92,8 @@ class Context:
         self.updater = Updater(self)
         from .tamper import TamperMonitor
         self.tamper = TamperMonitor(self)
+        from .activity import ActivityLog
+        self.activity = ActivityLog(self.db)
         from .genai import GenAi
         self.genai = GenAi(self)
         self.events.genai = self.genai
@@ -282,6 +284,7 @@ class Context:
             from .ptz import PtzController
             self.ptz[cid] = PtzController(cam)
         w.ptz = self.ptz.get(cid)
+        w.activity = getattr(self, "activity", None)
         if getattr(self, "tamper", None):
             self.tamper.watches.pop(cid, None)       # Kamera neu eingerichtet -> Szene neu lernen
             w.tamper = self.tamper.watch(cid)

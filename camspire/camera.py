@@ -66,6 +66,7 @@ class CameraWorker:
         self.ptz = None                 # PtzController
         self.packages = None            # PackageWatcher
         self.tamper = None              # TamperWatch
+        self.activity = None            # ActivityLog (gelbe Balken im Verlauf)
         self.masks_px: list[np.ndarray] = []
         self.hwaccel = cam.hwaccel == "cuda"
         self.hw_failures = 0
@@ -207,6 +208,9 @@ class CameraWorker:
         self._did_detect = False
         assert self.motion is not None
         self.motion_active = self.motion.detect(frame)
+        if self.activity is not None:
+            moving = sum(1 for t in self.tracker.tracks if not getattr(t, "stationary", False))
+            self.activity.add(self.cam.id, ts, self.motion.last_ratio if self.motion_active else 0.0, moving)
         if self.tamper is not None:
             try:
                 self.tamper.feed(frame, ts, self.motion_active)
