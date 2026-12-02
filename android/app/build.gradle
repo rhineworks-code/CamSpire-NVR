@@ -1,4 +1,4 @@
-// CamSpire Companion-App: beim ersten Start die Adresse des eigenen CamSpire-Servers eintragen,
+// CamSpire Android-App: beim ersten Start die Adresse des eigenen CamSpire-Servers eintragen,
 // danach öffnet die App ihn im Vollbild (Trusted Web Activity) – mit Push, Passkeys usw.
 plugins { id 'com.android.application' }
 

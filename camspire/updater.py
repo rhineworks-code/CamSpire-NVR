@@ -1,5 +1,5 @@
 """Update aus der App: prüft auf GitHub, ob ein neues Docker-Image gebaut wurde, und stößt auf Wunsch den
-Updater-Container (Watchtower) an. Der zieht das Image und startet CamSpire neu – wie bei Abendkasse/NodeSpire."""
+Updater-Container (Watchtower) an. Der zieht das Image und startet CamSpire neu."""
 from __future__ import annotations
 
 import logging

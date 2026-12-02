@@ -760,7 +760,7 @@ pages.system = async () => {
   return () => { clearInterval(t); clearInterval(xt); };
 };
 
-// ---------- Version & Updates (nur Admin) – wie bei Abendkasse/NodeSpire: prüfen und per Updater einspielen
+// ---------- Version & Updates (nur Admin) – prüfen und per Updater einspielen
 const shortSha = (s) => (s && s !== 'dev' ? s.slice(0, 7) : s || '–');
 const fmtIso = (d) => (d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 function updateBadge(u) { const b = $('#nav-update'); if (b) { b.hidden = !u?.available; b.title = 'Update verfügbar'; } }
