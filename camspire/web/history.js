@@ -155,18 +155,30 @@ export async function historyPage(helpers, params = {}) {
 
   // ---------------------------------------------------------------- Daten
   const viewSpan = () => tl.clientHeight * S.spp;
+  // Immer nur eine Anfrage gleichzeitig; Wünsche während einer laufenden Anfrage werden danach einmal nachgeholt.
+  const DL = { busy: false, again: false, againForce: false };
   async function ensureData(force = false) {
+    if (DL.busy) { DL.again = true; DL.againForce ||= force; return; }
     const span = Math.max(viewSpan() * 2, 6 * 3600);
     // geladen werden muss, was sichtbar ist (Ansicht kann unabhängig von der Abspielposition gescrollt sein)
     const lo = Math.min(S.t, viewTop() - viewSpan()), hi = Math.max(S.t, viewTop());
-    if (!force && lo - span / 4 > S.win[0] && hi + span / 8 < S.win[1]) return;
+    const cam = S.cam;
+    // oben reicht das Fenster schon bis „jetzt“ -> Neues kommt über die regelmäßige Aktualisierung
+    if (!force && S.winCam === cam && lo - span / 4 > S.win[0] && (hi + span / 8 < S.win[1] || S.win[1] >= now() - 30)) return;
     const mid = (lo + hi) / 2;
     const a = Math.min(lo, mid - span), b = Math.min(now() + 60, Math.max(hi, mid + span));
-    const r = await H.api(`/api/timeline?camera=${S.cam}&start=${a}&end=${b}`);
-    S.ranges = r.ranges; S.events = r.events; S.first = r.first; S.pre = r.pre_roll; S.win = [a, b];
-    S.act = r.activity || []; S.actStep = r.activity_step || 10;
-    renderEventStrip(); draw();
-    loadPreviews(a, b, force);
+    DL.busy = true;
+    try {
+      const r = await H.api(`/api/timeline?camera=${cam}&start=${a}&end=${b}`);
+      if (cam !== S.cam) return;
+      S.ranges = r.ranges; S.events = r.events; S.first = r.first; S.pre = r.pre_roll; S.win = [a, b]; S.winCam = cam;
+      S.act = r.activity || []; S.actStep = r.activity_step || 10;
+      renderEventStrip(); draw();
+      loadPreviews(a, b, force);
+    } catch {} finally {
+      DL.busy = false;
+      if (DL.again) { const f = DL.againForce; DL.again = DL.againForce = false; setTimeout(() => ensureData(f), 50); }
+    }
   }
   const rangeAt = (t) => S.ranges.find(([a, b]) => t >= a - 0.5 && t < b);
   const nextRange = (t) => S.ranges.find(([a]) => a > t);
@@ -303,6 +315,7 @@ export async function historyPage(helpers, params = {}) {
     S.followers.forEach((f) => f.live(false));
     S.live = false; clearInterval(S.liveTimer); if (S.tile) { S.tile.destroy(); S.tile = null; } liveBox.innerHTML = ''; liveBox.hidden = true; video.hidden = false;
     H.$('#h-golive').classList.remove('on');
+    if (badge.classList.contains('live')) { badge.textContent = ''; badge.className = 'hist-badge'; }
   }
   async function goLive() {
     S.live = true; S.playing = false; destroyHls(); video.pause(); video.hidden = true; gap.hidden = true;
@@ -416,12 +429,14 @@ export async function historyPage(helpers, params = {}) {
     }
     const cur = Math.floor(now() / 3600);
     if (!force && a >= PV.win[0] && b <= PV.win[1]) return;
+    if (PV.loading) return;
+    PV.loading = true;
     try {
       const r = await H.api(`/api/cameras/${S.cam}/previews?start=${Math.floor(a)}&end=${Math.ceil(b)}`);
       if (PV.cam !== S.cam) return;
       for (const e of r.hours || []) PV.hours.set(e.h, e);
       PV.win = [a, Math.min(b, cur * 3600)];          // laufende Stunde immer wieder nachladen
-    } catch {}
+    } catch {} finally { PV.loading = false; }
   }
   const findIdx = (ts, ds) => { let lo = 0, hi = ts.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= ds) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
   function previewFrame(t) {
@@ -433,6 +448,20 @@ export async function historyPage(helpers, params = {}) {
     return Math.abs(at - t) > 600 ? null : { e, i };       // mehr als 10 min daneben -> nicht passend
   }
   let fbTimer = 0;
+  const IMG = { busy: false, want: '', shown: '' };
+  function showImg(url) {           // höchstens ein Bild gleichzeitig laden, das zuletzt gewünschte gewinnt
+    IMG.want = url;
+    if (IMG.busy || url === IMG.shown) { if (url === IMG.shown) { pvImg.hidden = false; pvVid.hidden = true; } return; }
+    IMG.busy = true;
+    const n = new Image();
+    const done = (ok) => {
+      IMG.busy = false;
+      if (ok) { IMG.shown = url; if (!pvBox.hidden) { pvImg.src = url; pvImg.hidden = false; pvVid.hidden = true; } }
+      if (IMG.want !== url && !pvBox.hidden) showImg(IMG.want);
+    };
+    n.onload = () => done(true); n.onerror = () => done(false);
+    n.src = url;
+  }
   function previewAt(t) {
     pvBox.hidden = false; gap.hidden = true;
     const f = previewFrame(t);
@@ -454,17 +483,13 @@ export async function historyPage(helpers, params = {}) {
         }).catch(() => PV.blobs.delete(f.e.h));
       }
     }
-    if (f && f.e.img) { pvImg.src = f.e.img + f.e.ms[f.i] + '.jpg'; pvImg.hidden = false; pvVid.hidden = true; return; }
+    if (f && f.e.img) { showImg(f.e.img + f.e.ms[f.i] + '.jpg'); return; }
     // keine Vorschau-Bilder (z. B. ältere Aufnahmen): Standbild aus der Aufnahme, gedrosselt
     clearTimeout(fbTimer);
     if (!rangeAt(t)) return;
     fbTimer = setTimeout(() => {
-      if (PV.busy) return; PV.busy = true;
-      const img = new Image(), t0 = Math.round(t);
-      img.onload = () => { PV.busy = false; if (pill) { pvImg.src = img.src; pvImg.hidden = false; pvVid.hidden = true; } };
-      img.onerror = () => { PV.busy = false; };
-      img.src = `/api/cameras/${S.cam}/frame_at.jpg?t=${t0}&w=${Math.min(960, Math.round((video.clientWidth || 640) * (devicePixelRatio || 1)))}`;
-    }, 120);
+      if (pill) showImg(`/api/cameras/${S.cam}/frame_at.jpg?t=${Math.round(t / 2) * 2}&w=640`);
+    }, 180);
   }
   function pillTo(y) {
     const h = tl.clientHeight;
@@ -642,9 +667,13 @@ export async function historyPage(helpers, params = {}) {
     seek(last ? Math.min(last[1] - 5, end) : end);
   };
 
+  let stripSig = '';
   function renderEventStrip() {
     const box = H.$('#h-evs');
     const evs = [...S.events].reverse().slice(0, 40);
+    const sig = S.cam + ':' + evs.map((e) => e.id + (e.sub_label || '')).join(',');
+    if (sig === stripSig) return;
+    stripSig = sig;
     box.innerHTML = evs.length ? evs.map((e) => `<div class="hev" data-t="${e.start_ts}">
         ${e.thumb_url ? `<img src="${e.thumb_url}" loading="lazy" alt="">` : '<div class="noimg"></div>'}
         <div><b style="color:${GCOL[e.grp] || '#ccc'}">${H.esc(e.sub_label || LABEL[e.label] || e.label)}</b><span>${hms(e.start_ts)}</span></div></div>`).join('')

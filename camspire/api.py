@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -474,6 +475,7 @@ def create_app(ctx) -> FastAPI:
 
     # Vorschaubild zu einem beliebigen Zeitpunkt (für das Ziehen der Zeitmarke im Verlauf)
     _frame_cache: dict = {}
+    _frame_sem = threading.Semaphore(2)
 
     @app.get("/api/cameras/{cid}/frame_at.jpg")
     def frame_at(cid: str, t: float, w: int = 480):
@@ -489,15 +491,16 @@ def create_app(ctx) -> FastAPI:
         p = ctx.storage.resolve(s["root"], s["path"])
         if not p.exists():
             raise HTTPException(404, "Segment nicht gefunden")
-        off = max(0.0, t - s["start_ts"])
-        # Spulen nach dem Öffnen (genau; bei MPEG-TS mit langen GOPs liefert Vorab-Spulen oft kein Bild)
-        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(p), "-ss", f"{off:.2f}",
-                            "-frames:v", "1", "-vf", f"scale={w}:-2", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
-                           capture_output=True, timeout=15)
-        if r.returncode == 0 and not r.stdout and off > 0.5:     # Zeit liegt hinter dem letzten Bild -> letztes Bild
-            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-sseof", "-0.5", "-i", str(p),
-                                "-frames:v", "1", "-vf", f"scale={w}:-2", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
-                               capture_output=True, timeout=15)
+        # Segmente sind nur ~2 s lang: das erste Schlüsselbild genügt als Vorschau und ist ohne Dekodieren
+        # der übrigen Bilder sofort da. Höchstens zwei gleichzeitig, damit Ziehen den Server nicht blockiert.
+        if not _frame_sem.acquire(timeout=2):
+            raise HTTPException(503, "Beschäftigt")
+        try:
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-skip_frame", "nokey",
+                                "-i", str(p), "-frames:v", "1", "-vf", f"scale={w}:-2", "-q:v", "6", "-f", "mjpeg", "pipe:1"],
+                               capture_output=True, timeout=10)
+        finally:
+            _frame_sem.release()
         if r.returncode != 0 or not r.stdout:
             raise HTTPException(500, "Bild konnte nicht gelesen werden")
         if len(_frame_cache) > 400:
