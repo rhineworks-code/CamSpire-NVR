@@ -2,7 +2,7 @@
 let H;
 const GCOL = { person: '#ffc850', vehicle: '#3caaff', animal: '#78e678' };
 const LABEL = { person: 'Person', car: 'Auto', truck: 'LKW', bus: 'Bus', motorcycle: 'Motorrad', bicycle: 'Fahrrad',
-  dog: 'Hund', cat: 'Katze', bird: 'Vogel', horse: 'Pferd' };
+  dog: 'Hund', cat: 'Katze', bird: 'Vogel', horse: 'Pferd', package: 'Paket abgelegt', package_taken: 'Paket weggenommen', doorbell: 'Klingel' };
 const SPEEDS = [1, 2, 4, 8, 16];
 const pad = (n) => String(n).padStart(2, '0');
 const hms = (t) => { const d = new Date(t * 1000); return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
@@ -110,17 +110,18 @@ export async function historyPage(helpers, params = {}) {
   if (S.multi && S.sel.length > 1) { if (params.cam && S.sel.includes(params.cam)) S.sel = [params.cam, ...S.sel.filter((x) => x !== params.cam)]; S.cam = S.sel[0]; } else { S.multi = false; S.sel = [S.cam]; }
 
   H.main.innerHTML = `
-    <div class="page-head"><h1>Verlauf</h1>
+    <div class="page-head"><h1>Verlauf</h1></div>
+    <div class="hist-bar">
       <div class="chips" id="h-cams">${all.map((c) => `<span class="chip ${S.sel.includes(c.id) ? 'on' : ''}" data-c="${c.id}">${H.esc(c.name)}</span>`).join('')}</div>
-      ${all.length > 1 ? `<button class="btn small ${S.multi ? 'on' : ''}" id="h-multi" title="Bis zu 4 Kameras gleichzeitig, synchron">⊞ Mehrere</button>` : ''}
-      <span class="spacer"></span><input type="date" id="h-date" class="datein"></div>
+      ${all.length > 1 ? `<button class="btn small icon ${S.multi ? 'on' : ''}" id="h-multi" title="Mehrere Kameras gleichzeitig (bis zu 4, synchron)">⊞</button>` : ''}
+      <input type="date" id="h-date" class="datein" title="Tag wählen"></div>
     <div class="hist">
       <div class="hist-main">
         <div class="hist-grid" id="h-grid">
         <div class="hist-player">
           <video id="h-video" playsinline muted></video>
           <div class="hist-live" id="h-live"></div>
-          <img class="hist-prev" id="h-prev" alt="" hidden>
+          <div class="hist-prev" id="h-pv" hidden><video id="h-pvv" muted playsinline preload="auto"></video><img id="h-pvi" alt=""></div>
           <div class="hist-clock" id="h-clock"></div>
           <div class="hist-dragtime" id="h-dragtime" hidden></div>
           <div class="hist-gap" id="h-gap" hidden></div>
@@ -129,14 +130,14 @@ export async function historyPage(helpers, params = {}) {
         </div>
         </div>
         <div class="hist-ctl">
-          <button class="btn icon" id="h-prev" title="Vorheriges Ereignis">⏮</button>
+          <button class="btn icon" id="h-evprev" title="Vorheriges Ereignis">⏮</button>
           <button class="btn icon" id="h-back" title="10 s zurück">−10s</button>
           <button class="btn primary icon play" id="h-play" title="Abspielen/Pause">▶</button>
           <button class="btn icon" id="h-fwd" title="10 s vor">+10s</button>
           <button class="btn icon" id="h-next" title="Nächstes Ereignis">⏭</button>
-          <div class="seg" id="h-speed">${SPEEDS.map((s) => `<button data-s="${s}" class="${s === 1 ? 'on' : ''}">${s}×</button>`).join('')}</div>
+          <button class="btn icon speed" id="h-speed" title="Geschwindigkeit (antippen zum Wechseln)">1×</button>
           <span class="spacer"></span>
-          <button class="btn small" id="h-dl" title="Ausschnitt als MP4 herunterladen">⬇ Ausschnitt</button>
+          <button class="btn icon" id="h-dl" title="Ausschnitt als MP4 herunterladen (30 s davor bis 90 s danach)">⬇</button>
           <button class="btn small live-btn" id="h-golive">● Live</button>
         </div>
         <div class="hist-evs" id="h-evs"></div>
@@ -165,6 +166,7 @@ export async function historyPage(helpers, params = {}) {
     S.ranges = r.ranges; S.events = r.events; S.first = r.first; S.pre = r.pre_roll; S.win = [a, b];
     S.act = r.activity || []; S.actStep = r.activity_step || 10;
     renderEventStrip(); draw();
+    loadPreviews(a, b, force);
   }
   const rangeAt = (t) => S.ranges.find(([a, b]) => t >= a - 0.5 && t < b);
   const nextRange = (t) => S.ranges.find(([a]) => a > t);
@@ -404,30 +406,75 @@ export async function historyPage(helpers, params = {}) {
     const py = playY(tl.clientHeight);                   // auch die rote Linie selbst greifen (±10 px)
     return py >= 0 && py <= tl.clientHeight && Math.abs(yIn(e) - py) <= (e.pointerType === 'touch' ? 24 : 10);   // Finger: größerer Griffbereich
   };
-  // Vorschau beim Ziehen: Standbild aus der Aufnahme zur Zeit unter der Marke (neueste Anfrage gewinnt)
-  const prevImg = H.$('#h-prev'), dragTime = H.$('#h-dragtime');
-  const pv = { busy: false, want: null, shown: null };
+  // Vorschau beim Ziehen: vorab abgelegte Vorschau-Bilder (sofort da); Rückfall auf ein Standbild aus der Aufnahme
+  const pvBox = H.$('#h-pv'), pvVid = H.$('#h-pvv'), pvImg = H.$('#h-pvi'), dragTime = H.$('#h-dragtime');
+  const PV = { cam: null, hours: new Map(), win: [0, 0], busy: false, blobs: new Map(), ct: 0 };
+  async function loadPreviews(a, b, force = false) {
+    if (PV.cam !== S.cam) {
+      PV.cam = S.cam; PV.hours.clear(); PV.win = [0, 0]; pvVid.removeAttribute('src'); pvVid.dataset.h = '';
+      PV.blobs.forEach((u) => { if (u !== 'loading') URL.revokeObjectURL(u); }); PV.blobs.clear();
+    }
+    const cur = Math.floor(now() / 3600);
+    if (!force && a >= PV.win[0] && b <= PV.win[1]) return;
+    try {
+      const r = await H.api(`/api/cameras/${S.cam}/previews?start=${Math.floor(a)}&end=${Math.ceil(b)}`);
+      if (PV.cam !== S.cam) return;
+      for (const e of r.hours || []) PV.hours.set(e.h, e);
+      PV.win = [a, Math.min(b, cur * 3600)];          // laufende Stunde immer wieder nachladen
+    } catch {}
+  }
+  const findIdx = (ts, ds) => { let lo = 0, hi = ts.length - 1, r = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (ts[m] <= ds) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
+  function previewFrame(t) {
+    let h = Math.floor(t / 3600), e = PV.hours.get(h), i = e ? findIdx(e.ts, Math.round((t - h * 3600) * 10)) : -1;
+    if (e && i < 0) { const p = PV.hours.get(h - 1); if (p && p.ts.length) { e = p; h -= 1; i = p.ts.length - 1; } else i = 0; }
+    if (!e && PV.hours.get(h - 1)?.ts.length && t - h * 3600 < 60) { e = PV.hours.get(h - 1); h -= 1; i = e.ts.length - 1; }
+    if (!e || !e.ts.length) return null;
+    const at = h * 3600 + e.ts[i] / 10;
+    return Math.abs(at - t) > 600 ? null : { e, i };       // mehr als 10 min daneben -> nicht passend
+  }
+  let fbTimer = 0;
   function previewAt(t) {
-    pv.want = Math.round(t);
-    if (pv.busy || pv.want === pv.shown) return;
-    if (!rangeAt(pv.want)) { prevImg.hidden = true; gap.hidden = false; gap.textContent = 'Keine Aufnahme'; pv.shown = pv.want; return; }
-    gap.hidden = true;
-    pv.busy = true;
-    const t0 = pv.want;
-    const img = new Image();
-    img.onload = () => { pv.busy = false; pv.shown = t0; if (pill) { prevImg.src = img.src; prevImg.hidden = false; } if (pill && pv.want !== t0) previewAt(pv.want); };
-    img.onerror = () => { pv.busy = false; pv.shown = t0; if (pill && pv.want !== t0) previewAt(pv.want); };
-    img.src = `/api/cameras/${S.cam}/frame_at.jpg?t=${t0}&w=${Math.min(960, Math.round((video.clientWidth || 640) * (devicePixelRatio || 1)))}`;
+    pvBox.hidden = false; gap.hidden = true;
+    const f = previewFrame(t);
+    if (f && f.e.v) {
+      PV.ct = (f.i + 0.5) / f.e.fps;
+      const blob = PV.blobs.get(f.e.h);
+      if (blob && blob !== 'loading') {
+        if (pvVid.dataset.h !== String(f.e.h)) { pvVid.dataset.h = String(f.e.h); pvVid.src = blob; }
+        const go = () => { try { pvVid.currentTime = PV.ct; } catch {} };
+        if (pvVid.readyState >= 1) go(); else pvVid.addEventListener('loadedmetadata', go, { once: true });
+        pvVid.hidden = false; pvImg.hidden = true; return;
+      }
+      if (!blob) {          // Stunden-Video einmal komplett laden (klein) – dann ist jedes Bild sofort erreichbar
+        PV.blobs.set(f.e.h, 'loading');
+        fetch(f.e.v).then((r) => (r.ok ? r.blob() : Promise.reject())).then((b) => {
+          PV.blobs.set(f.e.h, URL.createObjectURL(b));
+          for (const k of [...PV.blobs.keys()].slice(0, Math.max(0, PV.blobs.size - 4))) { const u = PV.blobs.get(k); if (u && u !== 'loading') URL.revokeObjectURL(u); PV.blobs.delete(k); }
+          if (pill) previewAt(S.t);
+        }).catch(() => PV.blobs.delete(f.e.h));
+      }
+    }
+    if (f && f.e.img) { pvImg.src = f.e.img + f.e.ms[f.i] + '.jpg'; pvImg.hidden = false; pvVid.hidden = true; return; }
+    // keine Vorschau-Bilder (z. B. ältere Aufnahmen): Standbild aus der Aufnahme, gedrosselt
+    clearTimeout(fbTimer);
+    if (!rangeAt(t)) return;
+    fbTimer = setTimeout(() => {
+      if (PV.busy) return; PV.busy = true;
+      const img = new Image(), t0 = Math.round(t);
+      img.onload = () => { PV.busy = false; if (pill) { pvImg.src = img.src; pvImg.hidden = false; pvVid.hidden = true; } };
+      img.onerror = () => { PV.busy = false; };
+      img.src = `/api/cameras/${S.cam}/frame_at.jpg?t=${t0}&w=${Math.min(960, Math.round((video.clientWidth || 640) * (devicePixelRatio || 1)))}`;
+    }, 120);
   }
   function pillTo(y) {
     const h = tl.clientHeight;
     S.t = Math.min(now(), S.top - Math.max(0, Math.min(h, y)) * S.spp);
-    dragTime.textContent = hms(S.t);
+    dragTime.textContent = hms(S.t) + (rangeAt(S.t) ? '' : ' · keine Aufnahme');
     previewAt(S.t);
     draw(); ensureData();
   }
   // Vorschau ausblenden, sobald das Video an der neuen Stelle steht
-  const hidePreview = () => { prevImg.hidden = true; };
+  const hidePreview = () => { pvBox.hidden = true; };
   video.addEventListener('seeked', () => { if (!pill) setTimeout(hidePreview, 60); });
   video.addEventListener('playing', () => { if (!pill) hidePreview(); });
   // Marke nahe am oberen/unteren Rand -> Zeitachse scrollt mit (schneller, je näher am Rand)
@@ -460,7 +507,7 @@ export async function historyPage(helpers, params = {}) {
     if (onPill(e)) {
       pill = { y: yIn(e), wasPlaying: S.playing, off: yIn(e) - playY(tl.clientHeight) };
       S.dragging = true; if (S.live) stopLive(); video.pause();
-      dragTime.textContent = hms(S.t); dragTime.hidden = false; pv.shown = null;
+      dragTime.textContent = hms(S.t); dragTime.hidden = false; previewAt(S.t);
       cv.style.cursor = 'grabbing'; edgeLoop(); draw();
       return;
     }
@@ -504,6 +551,13 @@ export async function historyPage(helpers, params = {}) {
   H.$('#h-zin').onclick = () => zoom(0.66);
   H.$('#h-zout').onclick = () => zoom(1.5);
   new ResizeObserver(draw).observe(tl);
+  // Handy: Zeitachse füllt den Rest des Bildschirms (kein Scrollen der Seite nötig)
+  const fitTl = () => {
+    if (innerWidth > 860) { tl.style.height = ''; return; }
+    const nav = document.querySelector('.nav'), navH = nav ? nav.getBoundingClientRect().height : 70;
+    tl.style.height = Math.max(220, Math.round(innerHeight - navH - 12 - (tl.getBoundingClientRect().top + scrollY))) + 'px';
+  };
+  addEventListener('resize', fitTl); requestAnimationFrame(fitTl); setTimeout(fitTl, 400);
 
   // ---------------------------------------------------------------- Knöpfe
   H.$('#h-play').onclick = () => {
@@ -513,12 +567,13 @@ export async function historyPage(helpers, params = {}) {
   };
   H.$('#h-back').onclick = () => seek(S.t - 10);
   H.$('#h-fwd').onclick = () => seek(S.t + 10);
-  H.$('#h-prev').onclick = () => { const e = [...S.events].reverse().find((x) => x.start_ts - S.pre < S.t - 3); if (e) seek(e.start_ts - S.pre, true); };
+  H.$('#h-evprev').onclick = () => { const e = [...S.events].reverse().find((x) => x.start_ts - S.pre < S.t - 3); if (e) seek(e.start_ts - S.pre, true); };
   H.$('#h-next').onclick = () => { const e = S.events.find((x) => x.start_ts - S.pre > S.t + 1); if (e) seek(e.start_ts - S.pre, true); else goLive(); };
-  H.$$('#h-speed button').forEach((b) => (b.onclick = () => {
-    S.speed = Number(b.dataset.s); video.playbackRate = S.speed;
-    H.$$('#h-speed button').forEach((x) => x.classList.toggle('on', x === b));
-  }));
+  H.$('#h-speed').onclick = (e) => {
+    S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; video.playbackRate = S.speed;
+    e.currentTarget.textContent = `${S.speed}×`; e.currentTarget.classList.toggle('on', S.speed !== 1);
+    S.followers.forEach((f) => { try { f.video.playbackRate = S.speed; } catch {} });
+  };
   H.$('#h-golive').onclick = goLive;
   H.$('#h-dl').onclick = () => {
     const r = rangeAt(S.t); if (!r) return H.toast('An dieser Stelle gibt es keine Aufnahme');
@@ -610,5 +665,5 @@ export async function historyPage(helpers, params = {}) {
   const refresh = setInterval(() => { if (S.t > now() - viewSpan()) ensureData(true); }, 15000);
   // Folger auch im Pausenzustand regelmäßig nachziehen (z. B. nach Sprüngen)
   const fsync = setInterval(() => { if (!S.live && !S.playing) S.followers.forEach((f) => f.sync(S.t, false, S.speed)); }, 1500);
-  return () => { clearInterval(fsync); S.followers.forEach((f) => f.destroy()); destroyHls(); clearInterval(S.liveTimer); clearInterval(refresh); document.removeEventListener('keydown', keys); if (S.tile) S.tile.destroy(); liveBox.innerHTML = ''; };
+  return () => { removeEventListener('resize', fitTl); clearInterval(fsync); S.followers.forEach((f) => f.destroy()); destroyHls(); clearInterval(S.liveTimer); clearInterval(refresh); document.removeEventListener('keydown', keys); if (S.tile) S.tile.destroy(); liveBox.innerHTML = ''; };
 }

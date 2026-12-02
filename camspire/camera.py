@@ -67,6 +67,7 @@ class CameraWorker:
         self.packages = None            # PackageWatcher
         self.tamper = None              # TamperWatch
         self.activity = None            # ActivityLog (gelbe Balken im Verlauf)
+        self.previews = None            # PreviewStore (Vorschau beim Ziehen im Verlauf)
         self.masks_px: list[np.ndarray] = []
         self.hwaccel = cam.hwaccel == "cuda"
         self.hw_failures = 0
@@ -211,6 +212,8 @@ class CameraWorker:
         if self.activity is not None:
             moving = sum(1 for t in self.tracker.tracks if not getattr(t, "stationary", False))
             self.activity.add(self.cam.id, ts, self.motion.last_ratio if self.motion_active else 0.0, moving)
+        if self.previews is not None:
+            self.previews.offer(self.cam.id, frame, ts, self.motion_active)
         if self.tamper is not None:
             try:
                 self.tamper.feed(frame, ts, self.motion_active)

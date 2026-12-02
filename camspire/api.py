@@ -450,6 +450,28 @@ def create_app(ctx) -> FastAPI:
                 "now": time.time(), "pre_roll": ctx.cfg.record.pre_roll,
                 "activity": act.query(camera, start, end, step) if act else [], "activity_step": max(10, int(step // 10 * 10))}
 
+    # Vorschau-Bilder für das Ziehen der Zeitmarke: Stunden-Videos + Einzelbilder der laufenden Stunde
+    @app.get("/api/cameras/{cid}/previews")
+    def previews(cid: str, start: float, end: float):
+        pv = getattr(ctx, "previews", None)
+        return {"hours": pv.query(cid, start, min(end, start + 12 * 3600)) if pv else []}
+
+    @app.get("/api/cameras/{cid}/preview/{h}.mp4")
+    def preview_video(cid: str, h: int):
+        pv = getattr(ctx, "previews", None)
+        p = pv.file(cid, f"{h}.mp4") if pv else None
+        if not p:
+            raise HTTPException(404)
+        return FileResponse(p, media_type="video/mp4", headers={"Cache-Control": "private, max-age=86400"})
+
+    @app.get("/api/cameras/{cid}/preview/{h}/{ms}.jpg")
+    def preview_image(cid: str, h: int, ms: int):
+        pv = getattr(ctx, "previews", None)
+        p = pv.file(cid, f"{h}/{ms}.jpg") if pv else None
+        if not p:
+            raise HTTPException(404)
+        return FileResponse(p, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
     # Vorschaubild zu einem beliebigen Zeitpunkt (für das Ziehen der Zeitmarke im Verlauf)
     _frame_cache: dict = {}
 
