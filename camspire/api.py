@@ -77,7 +77,7 @@ def create_app(ctx) -> FastAPI:
     auth = ctx.auth
     PUBLIC = ("/api/health", "/api/auth/", "/static/", "/manifest.webmanifest", "/sw.js", "/favicon.ico",
               "/api/push/image/", "/api/push/mute/", "/api/push/app/register",
-              "/api/push/app/token", "/api/app/", "/.well-known/")
+              "/api/push/app/token", "/api/push/app/ack", "/api/app/", "/.well-known/")
     import re as _re
     R_CAM = _re.compile(r"^/api/cameras/([a-z0-9_]+)/")
     R_EVENT = _re.compile(r"^/api/events/([^/]+)(/.*)?$")

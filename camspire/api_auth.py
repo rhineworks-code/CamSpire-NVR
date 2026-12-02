@@ -393,6 +393,15 @@ def register(app: FastAPI, ctx, paths, db) -> None:
             raise HTTPException(403, str(e))
         return {"ok": True}
 
+    @app.post("/api/push/app/ack")
+    async def push_app_ack(request: Request):
+        b = await request.json()
+        try:
+            push.app_ack(int(b.get("id") or 0), str(b.get("secret") or ""), (str(b["error"]) if b.get("error") else None))
+        except PermissionError as e:
+            raise HTTPException(403, str(e))
+        return {"ok": True}
+
     # ------------------------------------------------------------------ Android: Widget & Schnellkachel
     # Anmeldung über die Push-Kopplung der App (Geräte-ID + Geheimnis) – die App hat kein Sitzungs-Cookie.
     import hmac

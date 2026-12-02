@@ -66,6 +66,8 @@ class Push:
         self._last: dict[tuple, float] = {}
         self._sent: dict[str, list[tuple[dict, dict]]] = {}   # Ereignis -> gesendete Meldungen (für KI-Beschreibung)
         self.sent = 0
+        self.rx: dict[int, tuple[float, str | None]] = {}   # Gerät -> (Empfang bestätigt um, Fehler in der App)
+        self._rx_wait = threading.Condition()
         threading.Thread(target=self._loop, name="push", daemon=True).start()
 
     # ------------------------------------------------------------------ Schlüssel
@@ -108,6 +110,8 @@ class Push:
             r["kind"] = "app" if r["endpoint"].startswith("fcm:") else "web"
             if r["kind"] == "app":
                 r["endpoint"] = "fcm"          # Token nicht herausgeben
+                rx = self.rx.get(r["id"])
+                r["last_rx"], r["rx_error"] = (rx if rx else (None, None))
         return rows
 
     # ------------------------------------------------------------------ Android-App (Firebase)
@@ -150,7 +154,20 @@ class Push:
         r = self.db.one("SELECT auth, endpoint FROM push_subs WHERE id=?", (sid,))
         if not r or not r["endpoint"].startswith("fcm:") or r["auth"] != secret:
             raise PermissionError("unbekanntes Gerät")
+        if r["endpoint"] != f"fcm:{token}":
+            log.info("Android-App: neuer Firebase-Token übernommen (Gerät %s)", sid)
         self.db.execute("UPDATE push_subs SET endpoint=? WHERE id=?", (f"fcm:{token}", sid))
+
+    def app_ack(self, sid: int, secret: str, error: str | None) -> None:
+        """Die App bestätigt den Empfang einer Meldung (oder meldet, dass sie sie nicht öffnen konnte)."""
+        r = self.db.one("SELECT auth FROM push_subs WHERE id=?", (sid,))
+        if not r or r["auth"] != secret:
+            raise PermissionError("unbekanntes Gerät")
+        if error:
+            log.warning("Android-App (Gerät %s) konnte eine Meldung nicht anzeigen: %s", sid, error)
+        with self._rx_wait:
+            self.rx[sid] = (time.time(), (error or None) and error[:200])
+            self._rx_wait.notify_all()
 
     def update(self, uid: int, sid: int, prefs: dict | None, name: str | None) -> None:
         r = self.db.one("SELECT prefs FROM push_subs WHERE id=? AND user_id=?", (sid, uid))
@@ -496,8 +513,25 @@ class Push:
         if not subs:
             return {"ok": False, "message": "Auf diesem Gerät sind keine Benachrichtigungen aktiv"}
         payload = {"title": "CamSpire NVR", "body": "Test-Benachrichtigung – alles funktioniert ✓", "tag": "test", "url": "/"}
-        ok = sum(1 for s in subs if self._send(s, {**payload, "channel": "test"} if s["endpoint"].startswith("fcm:") else payload))
+        t0 = time.time()
+        sent = [s for s in subs if self._send(s, {**payload, "channel": "test"} if s["endpoint"].startswith("fcm:") else payload)]
+        ok = len(sent)
         msg = f"An {ok} von {len(subs)} Gerät(en) gesendet"
+        apps = [s["id"] for s in sent if s["endpoint"].startswith("fcm:")]
+        if apps:
+            # auf die Empfangsbestätigung der App warten – „gesendet“ heißt nur: Firebase hat die Meldung angenommen
+            got = lambda: [i for i in apps if self.rx.get(i, (0, None))[0] >= t0]
+            with self._rx_wait:
+                self._rx_wait.wait_for(lambda: len(got()) == len(apps), timeout=12)
+            done = got()
+            errs = [self.rx[i][1] for i in done if self.rx[i][1]]
+            if errs:
+                return {"ok": False, "message": f"{msg} – die App konnte sie nicht öffnen: {errs[0]}"}
+            if len(done) < len(apps):
+                return {"ok": False, "message": f"{msg}, aber das Handy hat den Empfang nicht bestätigt. App einmal öffnen; "
+                                                 "hilft das nicht: Benachrichtigungen in der App aus- und wieder einschalten "
+                                                 "und den Akku für CamSpire auf „Nicht eingeschränkt“ stellen."}
+            msg = f"Auf {len(done)} Gerät(en) angekommen ✓" + (f", {ok - len(apps)} Browser gesendet" if ok > len(apps) else "")
         if ok < len(subs):
             errs = [r["last_error"] for r in self.db.query(
                 f"SELECT last_error FROM push_subs WHERE id IN ({','.join('?' * len(subs))}) AND last_error IS NOT NULL",
