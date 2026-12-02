@@ -33,7 +33,7 @@
     "step": {
       "init": {
         "title": "Live-Stream",
-        "description": "Home Assistant holt den Live-Stream über CamSpires RTSP-Server (belastet die Kameras nicht zusätzlich). Port = in docker-compose freigegebener RTSP-Port (Standard 8554, bei Parallelbetrieb mit Frigate z. B. 8564).",
+        "description": "Home Assistant holt den Live-Stream über CamSpires RTSP-Server (belastet die Kameras nicht zusätzlich). Port = in docker-compose freigegebener RTSP-Port (Standard 8554, z. B. 8564 wenn belegt).",
         "data": {
           "rtsp": "Live-Stream über RTSP",
           "rtsp_host": "RTSP-Adresse (IP des Servers)",

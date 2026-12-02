@@ -84,7 +84,7 @@ jobs:
           tag_name: android
           name: "CamSpire Android-App"
           body: |
-            CamSpire Companion-App (Version 1.${{ github.run_number }}).
+            CamSpire Android-App (Version 1.${{ github.run_number }}).
             Auf dem Handy installieren, beim ersten Start die Adresse deines CamSpire-Servers eintragen.
             Updates einfach drüberinstallieren.
           files: |

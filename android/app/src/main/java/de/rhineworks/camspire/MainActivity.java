@@ -30,7 +30,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Companion-App: Adresse des eigenen CamSpire-Servers eintragen, Verbindung prüfen, merken –
+ * Android-App: Adresse des eigenen CamSpire-Servers eintragen, Verbindung prüfen, merken –
  * danach öffnet die App CamSpire direkt im Vollbild (Trusted Web Activity über Chrome).
  */
 public class MainActivity extends Activity {

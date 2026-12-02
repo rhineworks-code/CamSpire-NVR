@@ -170,7 +170,7 @@ export async function historyPage(helpers, params = {}) {
   const nextRange = (t) => S.ranges.find(([a]) => a > t);
 
   // ---------------------------------------------------------------- Zeichnen
-  // Ansicht und Abspielposition sind getrennt (wie bei Frigate): S.top = Zeit am oberen Rand der Zeitachse.
+  // Ansicht und Abspielposition sind getrennt: S.top = Zeit am oberen Rand der Zeitachse.
   // Die rote Marke sitzt dort, wo S.t in der Ansicht liegt; Ziehen der Marke ändert die Zeit, Ziehen des
   // Hintergrunds scrollt nur die Ansicht.
   S.top = null; S.viewHold = 0;
@@ -199,7 +199,7 @@ export async function historyPage(helpers, params = {}) {
       const top = S.top, py = Math.round((top - S.t) / S.spp);
       const yOf = (t) => (top - t) / S.spp;
       const tTop = top, tBot = top - h * S.spp;
-      // ---- Frigate-Stil: Hintergrund-Bänder, feine Zeitstriche, gelbe Aktivitäts-Balken
+      // ---- Zeitachse: Hintergrund-Bänder, feine Zeitstriche, gelbe Aktivitäts-Balken
       // keine Aufnahme = dunkler, Aufnahme = Grundton, Ereignis = rötlich getönt
       ctx.fillStyle = '#0a0d17'; ctx.fillRect(0, 0, w, h);
       for (const [a, b] of S.ranges) {
@@ -229,7 +229,7 @@ export async function historyPage(helpers, params = {}) {
           ctx.fillText(d.getHours() === 0 && d.getMinutes() === 0 ? dayLabel(t) : hm(t), 18, y);
         }
       }
-      // gelbe Aktivitäts-Balken: je breiter, desto mehr Bewegung (wie Frigate)
+      // gelbe Aktivitäts-Balken: je breiter, desto mehr Bewegung
       const pitch = 6, barH = 3.2, maxW = Math.min(46, w * 0.16), minW = 5;
       const binS = pitch * S.spp;
       const lvlOf = (m, o) => Math.min(1, Math.sqrt(Math.max(m, 0) / 0.06)) * 0.85 + Math.min(1, o / 3) * 0.15;

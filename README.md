@@ -16,13 +16,6 @@ lernender Gesichtserkennung und Home-Assistant-Anbindung über MQTT.
 | **Sicherheit** | Sabotage-Erkennung (verdeckt, unscharf, verdreht, offline, Aufnahme-Lücke), Geräusch-Erkennung (Glasbruch, Rauchmelder …) |
 | **KI** | Ereignis-Beschreibungen per lokalem Bild-Sprachmodell (Ollama), Tageszusammenfassung als Clip |
 
-## Umstieg von „Argus NVR“
-
-CamSpire hieß vorher Argus. Beim ersten Start übernimmt CamSpire alles automatisch:
-Datenbank (`argus.db` → `camspire.db`), Einstellungen, Aufnahmen, Gesichter. Das MQTT-Präfix wechselt von
-`argus` auf `camspire`, die alten `argus_*`-Entitäten werden aus Home Assistant entfernt und als `camspire_*` neu angelegt.
-Alte `.env`-Einträge (`ARGUS_RTSP_PORT` …) funktionieren weiter.
-
 ## Warum so sparsam?
 
 * **Bewegungs-Vorfilter:** Die GPU rechnet nur, wenn sich im Bild etwas bewegt (oder ein Objekt verfolgt wird).
@@ -112,7 +105,7 @@ Personen/Fahrzeugen/Tieren, Filter nach Kamera, „nur unbekannte“ oder „nur
 Meldungen und Ruhezeit. Erkennt CamSpire ein Gesicht, steht der Name in der Nachricht („Max – Haustür“).
 Voraussetzung: **HTTPS**; auf dem iPhone muss CamSpire als App installiert sein (iOS 16.4+).
 
-## Android-App (Companion-App)
+## Android-App
 
 Eine App für alle CamSpire-Server: GitHub baut bei jeder Änderung unter `android/` eine signierte APK und stellt sie
 unter **Releases → „CamSpire Android-App“** bereit:
@@ -436,7 +429,7 @@ Die Integration bindet CamSpire ohne MQTT ein und bringt mehr mit als MQTT:
    → hinzufügen → „CamSpire NVR“ installieren → Home Assistant neu starten.
 2. *Einstellungen → Geräte & Dienste → Integration hinzufügen → CamSpire NVR*: Adresse (z. B. `http://192.168.1.20:5080`)
    und ein **API-Token** (CamSpire → Mein Konto → API-Tokens, am besten von einem Admin) eintragen.
-3. Unter *Konfigurieren* den **RTSP-Port** eintragen, den `docker-compose.yml` freigibt (Standard 8554, neben Frigate z. B. 8564).
+3. Unter *Konfigurieren* den **RTSP-Port** eintragen, den `docker-compose.yml` freigibt (Standard 8554, z. B. 8564 wenn belegt).
 
 Das bringt die Integration mit:
 
@@ -579,4 +572,4 @@ Vollständig unter `/api/docs`.
 | Zu viele Fehlalarme | `objects.filters` (min_score, min_area), Masken für Bäume/Straße, `motion.threshold` erhöhen |
 | Gesichter werden nicht erkannt | Erkennungsauflösung erhöhen, `faces.min_face_size` senken, mehr Referenzbilder |
 | Hinter Nginx Proxy Manager | „Websockets Support“ aktivieren |
-| `port is already allocated` (z. B. Frigate läuft parallel) | `.env` neben `docker-compose.yml` anlegen: `CAMSPIRE_RTSP_PORT=8564` und `CAMSPIRE_WEBRTC_PORT=8565`; in den Einstellungen als WebRTC-Adresse dann `SERVER-IP:8565` eintragen |
+| `port is already allocated` (Port schon von einem anderen Dienst belegt) | `.env` neben `docker-compose.yml` anlegen: `CAMSPIRE_RTSP_PORT=8564` und `CAMSPIRE_WEBRTC_PORT=8565`; in den Einstellungen als WebRTC-Adresse dann `SERVER-IP:8565` eintragen |

@@ -1,7 +1,6 @@
 # CamSpire Push-Relay
 
-Leitet Meldungen von CamSpire-Servern per Firebase an die Android-App weiter, nach dem Vorbild der
-Home-Assistant-Companion-App. Nur das Relay kennt den Firebase-Schlüssel des App-Projekts. Wer CamSpire betreibt,
+Leitet Meldungen von CamSpire-Servern per Firebase Cloud Messaging an die Android-App weiter. Nur das Relay kennt den Firebase-Schlüssel des App-Projekts. Wer CamSpire betreibt,
 muss dadurch nichts einrichten: App installieren, „Auf diesem Gerät aktivieren“, fertig.
 
 * **Ende-zu-Ende verschlüsselt:** Server und App tauschen beim Koppeln einen Schlüssel aus (AES-256-GCM). Das Relay

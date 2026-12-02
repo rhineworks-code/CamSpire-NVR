@@ -27,7 +27,7 @@ services:
       - UPDATE_URL=${UPDATE_URL:-http://updater:8080}
       # - CAMSPIRE_PUSH_RELAY=https://…        # eigenes Push-Relay für die Android-App (leer = App-Push aus)
     ports:
-      # Host-Ports per .env änderbar (z. B. wenn Frigate parallel läuft):
+      # Host-Ports per .env änderbar (z. B. wenn die Standard-Ports schon belegt sind):
       #   CAMSPIRE_WEB_PORT=5080  CAMSPIRE_RTSP_PORT=8564  CAMSPIRE_WEBRTC_PORT=8565
       - "${CAMSPIRE_WEB_PORT:-${ARGUS_WEB_PORT:-5080}}:5080"                 # Web-Oberfläche + API
       - "${CAMSPIRE_RTSP_PORT:-${ARGUS_RTSP_PORT:-8554}}:8554"                # RTSP-Restream (z. B. für Home Assistant)
