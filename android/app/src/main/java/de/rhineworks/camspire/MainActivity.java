@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         Notifications.channels(this);
         AppUpdate.backgroundCheck(this);
+        PushService.syncToken(this);
         SharedPreferences p = prefs();
         String current = p.getString("server", null);
         boolean edit = ACTION_EDIT.equals(getIntent().getAction());

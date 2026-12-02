@@ -32,11 +32,54 @@ public class PushService extends FirebaseMessagingService {
         Map<String, String> d = msg.getData();
         if (d.isEmpty()) return;
         if (d.containsKey("e")) {
-            d = open(this, d.get("k"), d.get("e"));
-            if (d == null) return;                   // unbekannter Schlüssel (z. B. alte Kopplung) – verwerfen
+            Map<String, String> plain = open(this, d.get("k"), d.get("e"));
+            if (plain == null) {
+                // Schlüssel passt nicht (z. B. Kopplung erneuert oder App-Daten gelöscht): nicht still verwerfen
+                Map<String, String> hint = new HashMap<>();
+                hint.put("title", "CamSpire: neue Meldung");
+                hint.put("body", "Konnte nicht geöffnet werden – bitte in der App Benachrichtigungen aus- und wieder einschalten.");
+                hint.put("tag", "key-mismatch");
+                hint.put("url", "/#/account");
+                Notifications.show(this, hint);
+                ack(this, "Schlüssel " + d.get("k") + " unbekannt – App neu koppeln");
+                return;
+            }
+            d = plain;
         }
-        Notifications.show(this, d);
+        try {
+            Notifications.show(this, d);
+            ack(this, null);
+        } catch (Exception e) {
+            ack(this, e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
         if (!"1".equals(d.get("silent"))) CamWidget.refreshAll(this);
+    }
+
+    /** Empfang an den Server bestätigen – so sieht man dort, ob Meldungen wirklich ankommen. */
+    static void ack(Context c, String error) {
+        SharedPreferences p = c.getSharedPreferences(MainActivity.PREFS, Context.MODE_PRIVATE);
+        int id = p.getInt("push_id", 0);
+        String secret = p.getString("push_secret", null);
+        String server = p.getString("push_server", null);
+        if (id == 0 || secret == null || server == null) return;
+        new Thread(() -> {
+            try {
+                JSONObject b = new JSONObject();
+                b.put("id", id);
+                b.put("secret", secret);
+                if (error != null) b.put("error", error);
+                Net.post(server + "/api/push/app/ack", b.toString());
+            } catch (Exception ignored) { }
+        }).start();
+    }
+
+    /** Beim App-Start: aktuellen Firebase-Token an den Server melden (falls ein Token-Wechsel verloren ging). */
+    static void syncToken(Context c) {
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().getToken().addOnCompleteListener(t -> {
+                if (t.isSuccessful() && t.getResult() != null) RegisterActivity.updateToken(c.getApplicationContext(), t.getResult());
+            });
+        } catch (Exception ignored) { }
     }
 
     @Override
