@@ -275,7 +275,7 @@ body:has(.savebar:not([hidden])) .toasts { bottom: 96px; }
 
 /* ---------- Verlauf ---------- */
 .datein { background: var(--panel-2); border: 1px solid var(--line); border-radius: 11px; padding: 8px 10px; color: inherit; color-scheme: dark; }
-.hist { display: grid; grid-template-columns: 1fr 190px; gap: 16px; height: calc(100vh - 120px); min-height: 520px; }
+.hist { display: grid; grid-template-columns: 1fr 190px; gap: 16px; height: calc(100vh - 170px); min-height: 520px; }
 .hist-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
 .hist-player { position: relative; background: #000; border-radius: var(--radius); overflow: hidden; border: 1px solid var(--line); flex: 1; min-height: 240px; }
 .hist-player video { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -599,7 +599,31 @@ body.locked > *:not(#lock):not(#modal):not(#toasts) { visibility: hidden !import
 
 /* Verlauf: Zeitachse mit Aktivitäts-Balken */
 .hist-tl { background: #0a0d17; }
-.hist-prev { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; z-index: 2; pointer-events: none; }
+.hist-prev { position: absolute; inset: 0; background: #000; z-index: 2; pointer-events: none; }
+.hist-prev video, .hist-prev img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.hist-prev [hidden] { display: none; }
+.hist-bar { display: flex; align-items: center; gap: 8px; margin: -6px 0 12px; min-width: 0; }
+.hist-bar .chips { flex: 1; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent); padding-right: 22px; }
+.hist-bar .chips::-webkit-scrollbar { display: none; }
+.hist-bar .chip { flex: none; white-space: nowrap; }
+.hist-bar .datein { flex: none; }
+.hist-ctl .speed { min-width: 48px; font-variant-numeric: tabular-nums; }
+@media (max-width: 860px) {
+  .hist { gap: 10px; }
+  .hist-main { gap: 8px; }
+  .hist-bar { margin: -4px 0 10px; }
+  .hist-bar .datein { width: 132px; padding: 7px 8px; }
+  .hist-ctl { gap: 6px; flex-wrap: nowrap; }
+  .hist-ctl .btn.icon { min-width: 0; flex: 1; padding: 9px 4px; }
+  .hist-ctl .play { flex: 1.3; }
+  .hist-ctl .spacer { display: none; }
+  .hist-ctl .live-btn { flex: none; padding: 9px 10px; }
+  .hev { padding: 3px 8px 3px 3px; border-radius: 10px; }
+  .hev img, .hev .noimg { width: 34px; height: 34px; border-radius: 7px; }
+  .hev div { font-size: 11px; }
+  .hist-tl { height: 46vh; }
+}
 .hist-dragtime { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4; background: #dc2626; color: #fff;
   font-weight: 700; font-size: 17px; padding: 6px 16px; border-radius: 999px; font-variant-numeric: tabular-nums;
   box-shadow: 0 6px 20px rgba(0,0,0,.45); pointer-events: none; }
