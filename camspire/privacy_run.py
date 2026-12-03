@@ -36,8 +36,8 @@ def main() -> None:
     png = spec[:-5] + f"-{w}x{h}.png"
     cv2.imwrite(png, img)
     cuda = mode == "cuda"
-    enc = (["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "vbr", "-cq", "23", "-g", "50", "-bf", "0"] if cuda else
-           ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "23", "-g", "50", "-bf", "0"])
+    enc = (["-c:v", "h264_nvenc", "-preset", "p4", "-tune", "ll", "-rc", "vbr", "-cq", "23", "-g", "25", "-bf", "0"] if cuda else
+           ["-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency", "-crf", "23", "-g", "25", "-bf", "0"])
     cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-rtsp_transport", "tcp"]
     if cuda:
         cmd += ["-hwaccel", "cuda"]

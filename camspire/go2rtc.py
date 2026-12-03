@@ -68,7 +68,15 @@ def build_config(cfg: Config) -> dict:
             streams[cid] = [cam.main]
             if cam.sub:
                 streams[f"{cid}_sub"] = [cam.sub]
-        if cam.live_transcode != "off":
+        if privacy:
+            # Der Masken-Stream ist bereits H.264 mit kurzem Keyframe-Abstand (NVENC) – direkt verwenden,
+            # statt ihn ein zweites Mal umzuwandeln. Spart Encoder-Sitzungen (GeForce-Karten haben nur wenige).
+            streams[f"{cid}_h264"] = [f"rtsp://127.0.0.1:8554/{cid}"]
+            if cam.sub:
+                streams[f"{cid}_sub_h264"] = [f"rtsp://127.0.0.1:8554/{cid}_sub"]
+            streams[f"{cid}_live"] = [f"rtsp://127.0.0.1:8554/{cid}_sub" if cam.sub else f"rtsp://127.0.0.1:8554/{cid}"]
+            preload[f"{cid}_live"] = "video"
+        elif cam.live_transcode != "off":
             # H.264-Variante fürs Live-Bild (Browser können H.265 oft nicht). go2rtc startet die
             # Umwandlung nur, wenn jemand zuschaut – per NVENC auf der Grafikkarte.
             streams[f"{cid}_h264"] = [f"ffmpeg:{cid}#video=h264#hardware"]
