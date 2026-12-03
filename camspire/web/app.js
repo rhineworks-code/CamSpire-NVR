@@ -73,10 +73,10 @@ const fmtDur = (a, b) => { if (!b) return 'läuft'; const s = Math.max(1, Math.r
 const fmtBytes = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024))); return `${(b / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${u[i]}`; };
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} T ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
 
-function toast(html, onclick) {
+function toast(html, onclick, ms = 6000) {
   const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = html;
-  if (onclick) t.onclick = () => { onclick(); t.remove(); };
-  $('#toasts').append(t); setTimeout(() => t.remove(), 6000);
+  t.onclick = () => { if (onclick) onclick(); t.remove(); };
+  $('#toasts').append(t); setTimeout(() => t.remove(), ms);
 }
 
 // ---------------------------------------------------------------- State
@@ -130,7 +130,15 @@ async function loadPlayer() {
     VideoRTC = mod.VideoRTC;
     class CamSpireVideo extends VideoRTC {
       oninit() { super.oninit(); this.video.muted = true; this.video.playsInline = true; this.video.controls = false; }
-      onconnect() { const r = super.onconnect(); return r; }
+      onconnect() { this.diag = this.diag || []; this.diag.push('verbinde'); return super.onconnect(); }
+      onopen() {
+        this.diag.push('ws offen');
+        const r = super.onopen();
+        // Fehlermeldungen von go2rtc mitschreiben (für die Anzeige „warum kein Live-Bild?“)
+        this.onmessage.diag = (msg) => { if (msg.type === 'error') this.diag.push(`Fehler: ${String(msg.value).slice(0, 80)}`); else if (msg.type === 'mse') this.diag.push(`MSE ${String(msg.value).slice(0, 40)}`); else if (msg.type === 'webrtc/answer') this.diag.push('WebRTC-Antwort'); };
+        return r;
+      }
+      onclose() { this.diag?.push('ws zu'); return super.onclose(); }
     }
     if (!customElements.get('camspire-video')) customElements.define('camspire-video', CamSpireVideo);
   } catch (e) { console.warn('go2rtc Player nicht verfügbar', e); VideoRTC = false; }
@@ -197,6 +205,7 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
     </div>`;
   const wrap = $('.view-wrap', el);
   let mode = 'live', timer = null, player = null, watchdog = null, posterTimer = null;
+  const diag = []; let stills = { ok: 0, err: 0 };
   const still = (w) => `/api/cameras/${cam.id}/frame.jpg?w=${w}&t=${Date.now()}`;
   const showLive = async (attempt = 0) => {
     clearInterval(timer); clearTimeout(watchdog); clearInterval(posterTimer); wrap.innerHTML = ''; el.classList.remove('ready', 'fallback');
@@ -204,7 +213,8 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
     const poster = document.createElement('img');
     poster.className = 'view poster'; poster.alt = '';
     wrap.append(poster);
-    const refresh = () => { const n = new Image(); n.onload = () => { poster.src = n.src; poster.style.visibility = ''; }; n.src = still(big ? 1280 : 640); };
+    if (attempt === 0) diag.length = 0;
+    const refresh = () => { const n = new Image(); n.onload = () => { stills.ok++; poster.src = n.src; poster.style.visibility = ''; }; n.onerror = () => stills.err++; n.src = still(big ? 1280 : 640); };
     refresh(); posterTimer = setInterval(() => { if (!el.classList.contains('ready')) refresh(); }, 1000);
     const P = await loadPlayer();
     if (!P) { showStill(); return; }
@@ -229,6 +239,7 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
       if (Date.now() - started > 6000) {
         // Läuft nach 6 s nichts: nächste Variante probieren, zuletzt laufendes Standbild
         clearInterval(timer);
+        diag.push(`${stream}: ${(player.diag || []).join(' → ') || 'keine Verbindung'} · Video ${v ? `${v.readyState}/${v.videoWidth}px` : 'fehlt'}${player.pc ? ` · WebRTC ${player.pc.connectionState}` : ''}`);
         if (attempt + 1 < candidates.length) showLive(attempt + 1);
         else showStill(true);
       }
@@ -238,9 +249,10 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
     clearTimeout(watchdog); clearInterval(posterTimer);
     wrap.innerHTML = `<img class="view" alt="">`;
     const img = $('img', wrap);
-    const tick = () => { const n = new Image(); n.onload = () => (img.src = n.src); n.src = still(big ? 1280 : 640); };
+    const tick = () => { const n = new Image(); n.onload = () => { stills.ok++; img.src = n.src; }; n.onerror = () => stills.err++; n.src = still(big ? 1280 : 640); };
     tick(); clearInterval(timer); timer = setInterval(tick, 1500);
     el.classList.toggle('fallback', isFallback);
+    if (isFallback) console.warn(`[${cam.id}] kein Live-Video`, diag);
   };
   const showAI = () => {
     clearTimeout(watchdog); clearInterval(posterTimer);
@@ -250,6 +262,12 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
     tick(); clearInterval(timer); timer = setInterval(tick, big ? 400 : 700);
   };
   if ($('.ai', el)) $('.ai', el).onclick = (e) => { e.stopPropagation(); mode = mode === 'live' ? 'ai' : 'live'; $('.ai', el).classList.toggle('on', mode === 'ai'); mode === 'ai' ? showAI() : showLive(); };
+  // Kein Live-Bild: Antippen zeigt, woran es lag (Hilfe bei der Fehlersuche)
+  el.addEventListener('click', (e) => {
+    if (!el.classList.contains('fallback') || e.target.closest('button')) return;
+    e.stopPropagation();
+    toast(`<div style="font-size:12px;line-height:1.45"><b>${esc(cam.name)}: kein Live-Video</b><br>${diag.map(esc).join('<br>') || '–'}<br>Standbilder: ${stills.ok} geladen, ${stills.err} Fehler<br>${navigator.userAgent.match(/Chrome\/[\d]+/)?.[0] || ''}</div>`, null, 20000);
+  }, true);
   const open = $('.open', el); if (open) open.onclick = (e) => { e.stopPropagation(); openCamera(cam); };
   el.updateCounts = (c = {}) => {
     const parts = ['person', 'vehicle', 'animal'].filter((g) => c[g] > 0).map((g) => `<span class="count c-${g}">${ICON[g]} ${c[g]}</span>`);
