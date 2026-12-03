@@ -695,6 +695,8 @@ function tabDetect(el) {
       <div id="g-key">${row('API-Schlüssel', text('genai.api_key', 'optional', 'password'))}</div>
       ${row('Für', '<div id="g-groups"></div>', 'bei welchen Ereignissen')}
       ${row('Push-Meldung ergänzen', toggle('genai.push_update'), 'ersetzt die Meldung still, sobald die Beschreibung fertig ist')}
+      ${row('Erkennung prüfen', toggle('genai.verify'), 'die KI schaut sich jede neue Erkennung im Bildausschnitt an: Fehlalarme (Schatten, Türknauf …) werden markiert, falsche Tier/Person-Zuordnungen korrigiert')}
+      ${row('Push erst nach Prüfung', toggle('genai.verify_push'), 'Meldung kommt 1–3 s später, dafür ohne Fehlalarme; wartet höchstens 10 s')}
       ${row('Anweisung', `<textarea data-bind="genai.prompt" data-kind="str" data-obj="cfg" rows="3" style="width:100%"></textarea>`)}
       ${row('', '<button class="btn small" id="g-test">Mit aktuellem Kamerabild testen</button> <span id="g-res" class="muted"></span>')}
     </div>

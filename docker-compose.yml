@@ -5,7 +5,7 @@ services:
     build:
       context: .
       args:
-        YOLO_MODEL: yolo11s        # yolo11n (sparsam) | yolo11s | yolo11m (genauer)
+        YOLO_MODEL: yolo11m        # yolo11n (sparsam) | yolo11s | yolo11m (genauer, Standard)
     container_name: camspire
     restart: unless-stopped
     labels:

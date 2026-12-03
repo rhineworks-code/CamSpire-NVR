@@ -225,8 +225,8 @@ In `docker-compose.yml` → `YOLO_MODEL`:
 | Modell | VRAM | Zeit/Bild (Mittelklasse-GPU) | Wann |
 |---|---|---|---|
 | `yolo11n` | ~150 MB | ~2 ms | viele Kameras, kleine GPU |
-| `yolo11s` *(Standard)* | ~250 MB | ~3 ms | guter Kompromiss |
-| `yolo11m` | ~500 MB | ~6 ms | weit entfernte/kleine Objekte |
+| `yolo11s` | ~250 MB | ~3 ms | viele Kameras, mittlere GPU |
+| `yolo11m` *(Standard)* | ~500 MB | ~6 ms | deutlich weniger Verwechslungen (Person/Tier, Gegenstände) |
 
 Danach `docker compose build && docker compose up -d`.
 
@@ -306,6 +306,12 @@ docker exec ollama ollama pull qwen2.5vl:7b      # oder gemma3:12b, llava:13b �
 Dann unter *Einstellungen → Erkennung → KI-Beschreibung* die Adresse (z. B. `http://10.0.5.146:11434`) eintragen,
 „Modelle laden“, Modell wählen und **„Mit aktuellem Kamerabild testen“**. Auch OpenAI-kompatible Server
 (LM Studio, vLLM, LocalAI) gehen.
+
+**Erkennung prüfen:** Jede neue Erkennung wird zusätzlich als Bildausschnitt an das Modell gegeben („Was ist hier
+zu sehen?“). Sieht es nichts (Schatten, Türknauf, Spiegelung), wird das Ereignis als *KI: Fehlalarm?* markiert,
+abgeblendet, ohne Beschreibung und ohne Push-Meldung. Erkennt es etwas anderes (Person statt Hund), wird das
+Ereignis umbenannt. Mit *Push erst nach Prüfung* kommt die Meldung 1–3 s später, dafür ohne Fehlalarme (höchstens
+10 s Wartezeit, dann wird ungeprüft gemeldet). Schon kleine Modelle wie `qwen3-vl:2b-instruct` reichen dafür.
 
 ## Tageszusammenfassung
 

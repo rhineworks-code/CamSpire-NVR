@@ -5,7 +5,7 @@
 
 # ---------- Stage 1: Modelle bauen (wird verworfen, landet nicht im Image) ----
 FROM python:3.12-slim AS models
-ARG YOLO_MODEL=yolo11s
+ARG YOLO_MODEL=yolo11m
 ARG YOLO_IMGSZ=640
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl unzip libgl1 libglib2.0-0 && rm -rf /var/lib/apt/lists/*
