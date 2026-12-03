@@ -96,7 +96,7 @@ class Updater:
         if push:
             push.admins({"title": "⬆️ Update für CamSpire verfügbar",
                          "body": latest.get("message") or "Eine neue Version ist bereit.",
-                         "url": "/#/system", "tag": "update", "channel": "test"})
+                         "url": "/#/settings", "tag": "update", "channel": "test"})
 
     def _loop(self) -> None:
         time.sleep(30)

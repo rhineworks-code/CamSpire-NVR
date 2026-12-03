@@ -721,11 +721,14 @@ async function updateUnknownBadge(n) {
 }
 
 // ---------- System
-pages.system = async () => {
-  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn small" id="clean" title="Alte Aufnahmen nach den eingestellten Regeln sofort löschen">Speicher aufräumen</button></div><div id="upd"></div><div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>`;
-  if (state.me?.is_admin) updateCard($('#upd'));
+// Systemzustand (GPU, Erkennung, Speicher, Kameras, Dienste) – angezeigt in Einstellungen → System
+async function systemStatus(root) {
+  root.innerHTML = `<div id="upd"></div><div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>
+    ${can('settings') ? '<div style="margin-top:12px;text-align:right"><button class="btn small" id="clean" title="Alte Aufnahmen nach den eingestellten Regeln sofort löschen">Speicher aufräumen</button></div>' : ''}`;
+  const $r = (sel) => $(sel, root);
+  if (state.me?.is_admin) updateCard($r('#upd'));
   const xtra = async () => {
-    const box = $('#xtra'); if (!box) return;
+    const box = $r('#xtra'); if (!box || !box.isConnected) return;
     const x = await api('/api/extras').catch(() => null); if (!x) return;
     const tam = Object.entries(x.tamper || {}), snd = x.sounds || {}, g = x.genai;
     const camName = (id) => state.cams.find((c) => c.id === id)?.name || id;
@@ -746,7 +749,8 @@ pages.system = async () => {
     const pct = (v) => st.limit ? Math.min(100, (v / st.limit) * 100) : 0;
     const hours = Array.from({ length: 24 }, (_, h) => (summary?.by_hour || []).find((x) => x.h === h)?.n || 0);
     const hmax = Math.max(1, ...hours);
-    $('#sys').innerHTML = `
+    if (!root.isConnected) return;
+    $r('#sys').innerHTML = `
       <div class="card"><h3>GPU</h3>${g ? `
         <div class="big">${g.util ?? '–'}<span style="font-size:16px;color:var(--muted)"> % Last</span></div>
         <dl class="kv" style="margin-top:10px"><dt>Modell</dt><dd>${esc(g.name)}</dd>
@@ -791,10 +795,14 @@ pages.system = async () => {
         <dt>API-Doku</dt><dd><a href="/api/docs" target="_blank" style="color:var(--accent)">/api/docs</a></dd></dl></div>`;
   };
   render(await api('/api/stats'));
-  $('#clean').onclick = async () => { if (!confirm('Jetzt alles löschen, was laut Speicherdauer und Obergrenze fällig ist?')) return; $('#clean').disabled = true; await api('/api/storage/cleanup', { method: 'POST' }); render(await api('/api/stats')); $('#clean').disabled = false; toast('Aufgeräumt'); };
-  const t = setInterval(async () => render(await api('/api/stats').catch(() => null)), 3000);
+  const cl = $r('#clean');
+  if (cl) cl.onclick = async () => { if (!confirm('Jetzt alles löschen, was laut Speicherdauer und Obergrenze fällig ist?')) return; cl.disabled = true; await api('/api/storage/cleanup', { method: 'POST' }); render(await api('/api/stats')); cl.disabled = false; toast('Aufgeräumt'); };
+  const t = setInterval(async () => {
+    if (!root.isConnected) { clearInterval(t); clearInterval(xt); return; }       // Seite/Reiter verlassen
+    render(await api('/api/stats').catch(() => null));
+  }, 3000);
   return () => { clearInterval(t); clearInterval(xt); };
-};
+}
 
 // ---------- Version & Updates (nur Admin) – prüfen und per Updater einspielen
 const shortSha = (s) => (s && s !== 'dev' ? s.slice(0, 7) : s || '–');
@@ -902,6 +910,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#mod
 
 async function route() {
   let page = (location.hash.replace(/^#\//, '') || 'live').split('?')[0];
+  if (page === 'system') { state.settingsTab = 'system'; location.replace('#/settings'); return; }   // früherer Menüpunkt
   if (state.me && !pageAllowed(page)) page = ['live', 'events', 'history'].find(pageAllowed) || 'settings';
   const fn = pages[page] || pages.live;
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
@@ -918,7 +927,7 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 
-function helpers() { return { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig, camTile, state, can }; }
+function helpers() { return { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig, camTile, state, can, systemStatus }; }
 pages.history = () => {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   return historyPage(helpers(), Object.fromEntries(q));
@@ -935,7 +944,7 @@ async function reloadConfig() {
 }
 
 const can = (p) => state.me && (state.me.is_admin || state.me.perms.includes(p));
-const PAGE_PERM = { live: ['live'], history: ['history'], events: ['events'], faces: ['events', 'faces'], system: ['system'], settings: [] };
+const PAGE_PERM = { live: ['live'], history: ['history'], events: ['events'], faces: ['events', 'faces'], settings: [] };
 const pageAllowed = (pg) => (PAGE_PERM[pg] || []).length === 0 || PAGE_PERM[pg].some(can);
 
 function applyNav() {
