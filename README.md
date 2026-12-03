@@ -66,7 +66,7 @@ und richtest dort Kameras, MQTT/Home Assistant und alles Weitere ein.
 „Jetzt einspielen“ (nur Admins). CamSpire sichert vorher Datenbank und `config.yml` (nach `media/backups/`, die
 letzten 5 bleiben), dann holt ein kleiner **Updater** (Watchtower, Container `camspire-updater`) das neue Image und
 startet CamSpire neu. Nach etwa ein bis zwei Minuten lädt die Seite von selbst neu. Gibt es eine neue Version,
-bekommen Admins eine Push-Meldung und am Menüpunkt *System* erscheint ein Punkt.
+bekommen Admins eine Push-Meldung und am Menüpunkt *Einstellungen* erscheint ein Punkt (Details unter *Einstellungen → System*).
 
 Der Updater hat als Einziger Zugriff auf Docker, hat keinen Port nach außen und aktualisiert nur CamSpire. Die App
 stößt ihn über das geheime `UPDATE_TOKEN` an, das `./update.sh` beim ersten Lauf in der `.env` anlegt.
@@ -236,7 +236,7 @@ Danach `docker compose build && docker compose up -d`.
 * **Für Gesichter** sollte der Erkennungsstream mind. 720p haben (oder `detect.stream: main` setzen,
   das wird automatisch auf max. 1920 px verkleinert). Gesichter brauchen ~40 px Breite.
 * **I-Frame-Intervall** an der Kamera auf 1 s stellen (= Bildrate, z. B. 25 bei 25 fps) und „H.264+/H.265+/Smart Codec“
-  ausschalten. Dann startet das Vollbild-Live sofort und der Vorlauf beginnt exakt. Unter **System** steht pro Kamera
+  ausschalten. Dann startet das Vollbild-Live sofort und der Vorlauf beginnt exakt. Unter **Einstellungen → System** steht pro Kamera
   der gemessene Keyframe-Abstand (rot = zu groß).
 * Das **Live-Raster** nutzt einen vorgewärmten H.264-Schnellstart-Stream (vom Substream, auf der GPU umgewandelt,
   Keyframe alle 12 Bilder) – das Bild steht dadurch in unter einer Sekunde, egal wie die Kamera eingestellt ist.
@@ -280,7 +280,7 @@ Meldet per Push, als Ereignis und in Home Assistant (`binary_sensor …_sabotage
 * **offline** – Kamera liefert keine Bilder · **Aufnahme-Lücke** – Aufnahme schreibt keine Segmente mehr
 
 Die ersten 2 Minuten nach dem Start lernt CamSpire die Szene. Einstellungen unter *Erkennung → Sabotage-Erkennung*,
-pro Kamera im Kamera-Editor abschaltbar. Den aktuellen Stand zeigt die Seite **System**.
+pro Kamera im Kamera-Editor abschaltbar. Den aktuellen Stand zeigt **Einstellungen → System**.
 
 ## Geräusch-Erkennung
 
