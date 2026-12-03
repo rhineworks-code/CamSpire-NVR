@@ -2,6 +2,7 @@ import { accountTab, initAccount, usersTab } from './account.js';
 import { tabTraining as trainingTab } from './training.js';
 import { LANGS, currentLang, setLang } from './i18n.js';
 import { THEMES, applyTheme, currentTheme } from './theme.js';
+import { manualTab, TAB_CHAPTER } from './manual.js';
 // CamSpire NVR – Einstellungen (Kameras, Erkennung, Gesichter, Aufnahme, Home Assistant, Zugang)
 let H; // Helfer aus app.js: { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig }
 
@@ -113,8 +114,9 @@ function updateBar() {
 }
 
 // ---------------------------------------------------------------- Seite
-const TAB_SHORT = { alarm: 'Alarm & Kennz.', record: 'Aufnahme', ha: 'Home Assistant', account: 'Mein Konto' };
+const TAB_SHORT = { manual: 'Handbuch', alarm: 'Alarm & Kennz.', record: 'Aufnahme', ha: 'Home Assistant', account: 'Mein Konto' };
 const TAB_ICON = {
+  manual: '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-5a2 2 0 0 0-2 2"/><path d="M20 4v14h-6"/>',
   system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
   look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   training: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h6v6H7zM16 16l3 3"/>',
@@ -138,13 +140,15 @@ export async function settingsPage(helpers, editId = null) {
   if (canCfg) tabs.push(['cameras', 'Kameras'], ['detect', 'Erkennung'], ['faces', 'Gesichter'], ['alarm', 'Alarm & Kennzeichen'], ['record', 'Aufnahme & Speicher'], ['ha', 'Home Assistant'], ['access', 'Netzwerk']);
   if (me.is_admin) tabs.push(['users', 'Benutzer'], ['training', 'Trainingsdaten']);
   if (me.is_admin || me.perms.includes('system')) tabs.push(['system', 'System']);
-  tabs.push(['look', 'Darstellung'], ['account', 'Mein Konto']);
+  tabs.push(['look', 'Darstellung'], ['account', 'Mein Konto'], ['manual', 'Handbuch']);
   if (canCfg) await load();
-  if (H.state?.settingsTab) { S.tab = H.state.settingsTab; H.state.settingsTab = null; }   // Sprung von anderer Seite
+  if (H.state?.settingsTab) { S.tab = H.state.settingsTab; H.state.settingsTab = null; }
+  if (H.state?.manualTarget != null) { S.tab = 'manual'; S.manualTarget = H.state.manualTarget; H.state.manualTarget = null; }
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   if (canCfg && S.meta.first_run && !Object.keys(S.cfg.cameras).length) S.tab = 'cameras';
   H.main.innerHTML = `
     <div class="page-head"><h1>${canCfg ? 'Einstellungen' : 'Mein Konto'}</h1><span class="spacer"></span>
+      <button class="btn small" id="s-help" title="Passendes Kapitel im Handbuch öffnen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></svg><span>Hilfe</span></button>
 </div>
     <div class="tabs wide" id="stabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="stab-pick" id="spick">
@@ -164,6 +168,7 @@ export async function settingsPage(helpers, editId = null) {
     renderTab();
   };
   H.$$('#stabs button, #spick-menu button').forEach((b) => (b.onclick = () => pick(b.dataset.t)));
+  H.$('#s-help').onclick = () => { if (S.tab !== 'manual') { S.manualTarget = TAB_CHAPTER[S.tab] || null; pick('manual'); } };
   H.$('#spick-btn').onclick = (e) => { e.stopPropagation(); const m = H.$('#spick-menu'); m.hidden = !m.hidden; H.$('#spick').classList.toggle('open', !m.hidden); };
   const closePick = (e) => { if (!e.target.closest('#spick')) { const m = H.$('#spick-menu'); if (m) { m.hidden = true; H.$('#spick').classList.remove('open'); } } };
   document.addEventListener('click', closePick);
@@ -198,7 +203,8 @@ export async function settingsPage(helpers, editId = null) {
 function renderTab() {
   const el = H.$('#stab');
   const r = { cameras: tabCameras, detect: tabDetect, faces: tabFaces, alarm: tabAlarm, record: tabRecord, ha: tabHA, access: tabAccess,
-    users: usersTab, account: accountTab, system: tabSystem, look: tabLook, training: tabTraining }[S.tab];
+    users: usersTab, account: accountTab, system: tabSystem, look: tabLook, training: tabTraining,
+    manual: (e) => { const t = S.manualTarget; S.manualTarget = null; manualTab(e, H, t); } }[S.tab];
   H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
   const tab = S.tab;
   if (tab !== 'system') { statusStop?.(); statusStop = null; clearInterval(logTimer); }

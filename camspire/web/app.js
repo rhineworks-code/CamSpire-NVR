@@ -1067,6 +1067,9 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#mod
 async function route() {
   let page = (location.hash.replace(/^#\//, '') || 'live').split('?')[0];
   if (page === 'system') { state.settingsTab = 'system'; location.replace('#/settings'); return; }   // früherer Menüpunkt
+  if (page === 'handbuch' || page.startsWith('handbuch/')) {   // Direktlink ins Handbuch: #/handbuch/<kapitel>/<abschnitt>
+    const [, c, sec] = page.split('/'); state.manualTarget = c ? (sec ? `${c}#${sec}` : c) : ''; location.replace('#/settings'); return;
+  }
   if (state.me && !pageAllowed(page)) page = ['live', 'events', 'history'].find(pageAllowed) || 'settings';
   const fn = pages[page] || pages.live;
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }

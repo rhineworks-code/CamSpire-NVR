@@ -476,6 +476,13 @@ nicht nur Farben, sondern auch Formen, Rahmen, Schrift, Navigation, Bedienelemen
 | Matrix | Terminal: Schreibmaschinenschrift, Zeichenregen, Scanlines, eckige gestrichelte Rahmen, `[KNÖPFE]` |
 | Hoher Kontrast | Schwarz/Weiß/Gelb, dicke Rahmen, größere Schrift, deutliche Fokus-Markierung |
 
+## Handbuch
+
+*Einstellungen → Handbuch* (für alle Benutzer): ausführliche Anleitung zu jeder Seite und jeder Einstellung,
+mit Fehlerbehebung, Glossar und Tastenkürzeln. Die **Suche** oben findet Abschnitte auch mit Umlaut-Varianten,
+Grundformen und Synonymen („Push“ findet „Benachrichtigung“) und markiert die Treffer im Text. Der Knopf **„Hilfe“**
+oben in den Einstellungen öffnet das passende Kapitel, Direktlinks gehen über `#/handbuch/<kapitel>/<abschnitt>`.
+
 ## Home Assistant
 
 ### Home-Assistant-Integration (HACS)
