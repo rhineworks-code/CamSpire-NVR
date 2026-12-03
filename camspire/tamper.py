@@ -28,11 +28,12 @@ REASONS = {
     "gap": "Aufnahme läuft nicht",
 }
 LEARN = 120            # s Lernphase nach dem Start
+SWITCH_GRACE = 180     # s nach einem Tag/Nacht-Wechsel keine „verdreht“-Meldung
 
 
 def _features(frame: np.ndarray) -> tuple[float, float, float, np.ndarray]:
     small = cv2.resize(frame, (320, 180), interpolation=cv2.INTER_AREA)
-    g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY)
+    g = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY) if small.ndim == 3 else small
     mean, std = float(g.mean()), float(g.std())
     sharp = float(cv2.Laplacian(g, cv2.CV_32F).var())
     gx = cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3)
@@ -40,6 +41,15 @@ def _features(frame: np.ndarray) -> tuple[float, float, float, np.ndarray]:
     mag = cv2.resize(cv2.magnitude(gx, gy), (64, 36), interpolation=cv2.INTER_AREA)
     mag = (mag - mag.mean()) / (mag.std() + 1e-6)
     return mean, std, sharp, mag
+
+
+def _is_night(frame: np.ndarray) -> bool:
+    """Infrarot-/Nachtmodus: Kamera liefert Graustufen (fast keine Farbsättigung)."""
+    if frame.ndim != 3:
+        return True
+    small = cv2.resize(frame, (80, 45), interpolation=cv2.INTER_AREA)
+    sat = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)[:, :, 1]
+    return float(sat.mean()) < 12
 
 
 class TamperWatch:
@@ -51,7 +61,11 @@ class TamperWatch:
         self.last = 0.0
         self.base_std: float | None = None
         self.base_sharp: float | None = None
-        self.ref: np.ndarray | None = None
+        # Gelernte Szene getrennt für Tag (Farbe) und Nacht (Infrarot, Graustufen) – beim Umschalten
+        # der Kamera sieht das Kantenbild ganz anders aus, ohne dass jemand etwas verdreht hat.
+        self.refs: dict[str, np.ndarray] = {}
+        self.mode: str | None = None
+        self.mode_since = 0.0
         self.since: dict[str, float] = {}       # Zustand -> seit wann
         self.active: dict[str, float] = {}      # gemeldete Zustände -> seit wann
         self.clear_since: dict[str, float] = {}
@@ -73,8 +87,17 @@ class TamperWatch:
         self.last = ts
         mean, std, sharp, mag = _features(frame)
         self.std, self.sharp = std, sharp
-        corr = float((mag * self.ref).mean()) if self.ref is not None else 1.0
+        mode = "night" if _is_night(frame) else "day"
+        if mode != self.mode:
+            if self.mode is not None:
+                log.info("[%s] Kamera wechselt in den %smodus", self.cid, "Nacht" if mode == "night" else "Tag")
+                self.since.pop("moved", None)
+            self.mode, self.mode_since = mode, ts
+        ref = self.refs.get(mode)
+        # Mit allen gelernten Ansichten vergleichen: wirklich verdreht passt zu keiner davon
+        corr = max((float((mag * r).mean()) for r in self.refs.values()), default=1.0)
         self.corr = corr
+        switching = ts - self.mode_since < SWITCH_GRACE and len(self.refs) > 0 and self.mode_since > self.started
         learning = ts - self.started < LEARN or self.base_std is None
         conds = set()
         before = self.hist[-60] if len(self.hist) >= 60 else None
@@ -88,7 +111,7 @@ class TamperWatch:
             elif self.base_sharp and self.base_sharp > 15 and sharp < self.base_sharp * 0.15 and std >= 8:
                 conds.add("blur")
             # verdreht: nur bei genug Bildstruktur (nachts ohne Licht ist das Kantenbild nur Rauschen)
-            if corr < 0.35 and std >= 10 and "covered" not in conds:
+            if corr < 0.35 and std >= 10 and "covered" not in conds and ref is not None and not switching:
                 conds.add("moved")
         # Normalwerte nur im unauffälligen Zustand nachlernen (langsam)
         if not conds and not self.active:
@@ -97,10 +120,13 @@ class TamperWatch:
             self.base_sharp = sharp if self.base_sharp is None else self.base_sharp * (1 - a) + sharp * a
             if std < 10:
                 pass
-            elif self.ref is None:
-                self.ref = mag
-            elif corr > 0.6:
-                self.ref = self.ref * (1 - a) + mag * a
+            elif ref is None:
+                if not switching or ts - self.mode_since > 20:     # erst nach dem Einregeln der Belichtung
+                    self.refs[mode] = mag
+            elif switching:
+                self.refs[mode] = ref * 0.9 + mag * 0.1           # nach dem Umschalten zügig nachlernen
+            elif float((mag * ref).mean()) > 0.6:
+                self.refs[mode] = ref * (1 - a) + mag * a
         self._update(conds, ts, frame)
 
     def _update(self, conds: set[str], ts: float, frame: np.ndarray | None) -> None:
@@ -126,7 +152,7 @@ class TamperWatch:
         if "moved" in self.active and ts - self.active["moved"] > 60 and frame is not None:
             # neue Ansicht übernehmen, damit nur einmal gemeldet wird
             _, _, _, mag = _features(frame)
-            self.ref = mag
+            self.refs = {self.mode or "day": mag}
             self.active.pop("moved", None)
             self.since.pop("moved", None)
             self._publish()
