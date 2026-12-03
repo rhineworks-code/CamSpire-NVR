@@ -894,8 +894,35 @@ function tabFaces(el) {
       ${row('Schwelle fürs Lernen', range('faces.auto_learn_threshold', 0.4, 0.8, 0.01, 'v'), 'nur sehr sichere Treffer lernen')}
       ${row('Max. Referenzen pro Person', range('faces.max_samples_per_person', 10, 100, 5, 'v'))}
       ${row('Gruppierung Unbekannter', range('faces.unknown_cluster_threshold', 0.3, 0.7, 0.01, 'v'), 'höher = feinere Gruppen')}
-    </div>`;
+    </div>
+    <div class="card form"><h3>Auswertung je Kamera</h3><div id="fc-stats" class="muted">lädt …</div></div>`;
   bind(el, { cfg: S.cfg }, onChange);
+  faceStats(H.$('#fc-stats', el));
+}
+
+// Zeigt, woran es liegt, wenn Gesichter selten erkannt werden – mit konkretem Tipp je Kamera
+async function faceStats(box) {
+  let r;
+  try { r = await H.api('/api/faces/stats'); } catch { box.textContent = 'nicht verfügbar'; return; }
+  if (!r.cameras.length) { box.textContent = 'Keine Kamera mit Gesichtserkennung.'; return; }
+  const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+  box.classList.remove('muted');
+  box.innerHTML = r.cameras.map((c) => {
+    const chk = c.checked || 0, use = c.usable || 0, small = (c.face_small || 0) + (c.person_small || 0);
+    const tips = [];
+    if (small > use && c.stream === 'sub') tips.push('Gesichter meist zu klein: bei dieser Kamera unter <b>Kameras → Erkennungs-Stream</b> auf „Hauptstream“ stellen.');
+    else if (small > use) tips.push('Gesichter meist zu klein: „Minimale Gesichtsgröße“ etwas senken oder Kamera näher/enger ausrichten.');
+    if ((c.low_quality || 0) > use) tips.push('Viele unscharfe/seitliche Gesichter: „Mindest-Bildqualität“ etwas senken (z. B. 20 %).');
+    if ((c.no_face || 0) > chk * 0.8 && chk > 20) tips.push('Meist kein Gesicht im Bild (Personen von hinten/zu weit weg) – Kamera möglichst auf den Eingang richten, wo man frontal hineinschaut.');
+    return `<div class="fs-cam"><div class="fs-h"><b>${H.esc(c.name)}</b><span class="muted">${c.res || ''}${c.stream === 'sub' ? ' · Substream' : ' · Hauptstream'}</span></div>
+      <div class="fs-row"><span>Personen zu klein</span><b>${c.person_small || 0}</b></div>
+      <div class="fs-row"><span>Bilder geprüft</span><b>${chk}</b></div>
+      <div class="fs-row"><span>· kein Gesicht gefunden</span><b>${c.no_face || 0}</b></div>
+      <div class="fs-row"><span>· Gesicht zu klein</span><b>${c.face_small || 0}</b></div>
+      <div class="fs-row"><span>· zu unscharf/seitlich</span><b>${c.low_quality || 0}</b></div>
+      <div class="fs-row"><span>· brauchbar</span><b>${use} (${pct(use, chk)} %)</b></div>
+      ${tips.map((t) => `<div class="fs-tip">💡 ${t}</div>`).join('')}</div>`;
+  }).join('') + '<p class="muted" style="margin:10px 0 0">Zählt seit dem letzten Neustart.</p>';
 }
 
 // ---------------------------------------------------------------- Aufnahme

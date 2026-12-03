@@ -83,8 +83,8 @@ class FacesCfg(BaseModel):
     auto_learn_threshold: float = 0.55
     max_samples_per_person: int = 40
     unknown_cluster_threshold: float = 0.45
-    min_face_size: int = 36
-    min_quality: float = 0.30
+    min_face_size: int = 32
+    min_quality: float = 0.25
 
 
 class RetentionCfg(BaseModel):

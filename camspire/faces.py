@@ -171,6 +171,8 @@ class FaceEngine:
         self.names: dict[int, str] = {}
         self.processed = 0
         self.dropped = 0
+        # Warum Gesichter verworfen werden – pro Kamera, seit dem Start (für die Einstellungen)
+        self.stats: dict[str, dict[str, int]] = {}
         self.reload()
         threading.Thread(target=self._worker, name="faces", daemon=True).start()
 
@@ -202,17 +204,24 @@ class FaceEngine:
         return res
 
     # ------------------------------------------------------------------ Live-Verarbeitung
+    def _count(self, camera: str, key: str) -> None:
+        d = self.stats.setdefault(camera, {})
+        d[key] = d.get(key, 0) + 1
+
     def submit(self, track: Any, frame: np.ndarray, camera: str) -> None:
         st: FaceState = track.face or FaceState()
         track.face = st
-        if st.done or st.attempts >= 25:
+        if st.done or st.attempts >= 40:
             return
         now = time.time()
-        if now - track.last_face_ts < 0.4:
+        if now - track.last_face_ts < 0.3:
             return
         x1, y1, x2, y2 = [int(v) for v in track.box]
         bw, bh = x2 - x1, y2 - y1
-        if bh < 2.5 * self.cfg.min_face_size or bw < self.cfg.min_face_size:
+        if bh < 2.0 * self.cfg.min_face_size or bw < self.cfg.min_face_size * 0.8:
+            if now - track.last_face_ts > 2:
+                track.last_face_ts = now
+                self._count(camera, "person_small")
             return
         H, W = frame.shape[:2]
         px = int(bw * 0.15)
@@ -231,26 +240,35 @@ class FaceEngine:
             job = self.q.get()
             try:
                 if job[0] == "live":
-                    self._process(job[1], job[2])
+                    self._process(job[1], job[2], job[3])
             except Exception:
                 log.exception("Gesichtsverarbeitung")
 
-    def analyze(self, img: np.ndarray) -> FaceSample | None:
-        faces = self.det.detect(img, 0.5)
+    def analyze(self, img: np.ndarray, camera: str | None = None) -> FaceSample | None:
+        faces = self.det.detect(img, 0.45)
         if not faces:
+            if camera:
+                self._count(camera, "no_face")
             return None
         box, score, kps = max(faces, key=lambda f: (f[0][2] - f[0][0]) * f[1])
         if box[2] - box[0] < self.cfg.min_face_size:
+            if camera:
+                self._count(camera, "face_small")
             return None
         aligned = align(img, kps)
         q = face_quality(box, kps, score, aligned)
         return FaceSample(self.rec.embed(aligned), q, aligned)
 
-    def _process(self, st: FaceState, crop: np.ndarray) -> None:
-        fs = self.analyze(crop)
+    def _process(self, st: FaceState, crop: np.ndarray, camera: str = "") -> None:
+        self._count(camera, "checked")
+        fs = self.analyze(crop, camera)
         self.processed += 1
-        if fs is None or fs.quality < self.cfg.min_quality:
+        if fs is None:
             return
+        if fs.quality < self.cfg.min_quality:
+            self._count(camera, "low_quality")
+            return
+        self._count(camera, "usable")
         if st.best_face is None or fs.quality > st.best_face.quality:
             st.best_face = fs
         matches = self.match(fs.emb)
