@@ -451,8 +451,18 @@ einrahmen – als Grundlage, um das Erkennungsmodell gezielt auf deine Kameras n
 - **Protokoll** – live, filterbar nach Stufe und Suchbegriff, als Datei herunterladbar
 - **Werkseinstellungen** – alles zurücksetzen (Aufnahmen wahlweise behalten), Bestätigung per Eingabe
 
-*Einstellungen → Darstellung* (pro Gerät): **Design** – CamSpire, Eisbonbon, iOS (Glas), macOS,
-Google (Material), Matrix, Hoher Kontrast – und **Sprache** (Deutsch, English).
+*Einstellungen → Darstellung* (pro Gerät): **Sprache** (Deutsch, English) und **Design**. Jedes Design ändert
+nicht nur Farben, sondern auch Formen, Rahmen, Schrift, Navigation, Bedienelemente und Symbole:
+
+| Design | Kennzeichen |
+|---|---|
+| CamSpire | Standard: Türkis/Indigo, abgerundete Karten |
+| Eisbonbon | Frostglas mit Kristall-Verlaufsrahmen, Schneeglitzer, leuchtende Symbole |
+| iOS (Glas) | durchscheinende Glasflächen, große Titel, Pillen-Knöpfe, grüne iOS-Schalter, gefüllte Symbole |
+| macOS | Fenster-Look mit Ampel-Punkten, Seitenleiste, kleine Bezel-Knöpfe, Titelleiste |
+| Google (Material) | Navigationsleiste mit Pillen-Markierung, Flächen statt Rahmen, Material-Schalter und -Chips, eigene Symbole |
+| Matrix | Terminal: Schreibmaschinenschrift, Zeichenregen, Scanlines, eckige gestrichelte Rahmen, `[KNÖPFE]` |
+| Hoher Kontrast | Schwarz/Weiß/Gelb, dicke Rahmen, größere Schrift, deutliche Fokus-Markierung |
 
 ## Home Assistant
 

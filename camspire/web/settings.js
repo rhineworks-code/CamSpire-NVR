@@ -1,6 +1,7 @@
 import { accountTab, initAccount, usersTab } from './account.js';
 import { tabTraining as trainingTab } from './training.js';
 import { LANGS, currentLang, setLang } from './i18n.js';
+import { THEMES, applyTheme, currentTheme } from './theme.js';
 // CamSpire NVR – Einstellungen (Kameras, Erkennung, Gesichter, Aufnahme, Home Assistant, Zugang)
 let H; // Helfer aus app.js: { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig }
 
@@ -1190,22 +1191,6 @@ function tabSystem(el) {
 function tabTraining(el) { return trainingTab(el, H); }
 
 // ---------------------------------------------------------------- Darstellung (pro Gerät)
-const THEMES = [
-  ['default', 'CamSpire', ['#0a0e1a', '#111729', '#5eead4', '#6366f1']],
-  ['ice', 'Eisbonbon', ['#061120', '#0b1b2e', '#9be7ff', '#4fb6ff']],
-  ['ios', 'iOS (Glas)', ['#1b1840', 'rgba(255,255,255,.12)', '#0a84ff', '#5e5ce6']],
-  ['mac', 'macOS', ['#1c1c1e', '#262628', '#0a84ff', '#98989d']],
-  ['material', 'Google (Material)', ['#111318', '#1d2024', '#a8c7fa', '#004a77']],
-  ['matrix', 'Matrix', ['#000', '#020b03', '#00ff41', '#00b82e']],
-  ['contrast', 'Hoher Kontrast', ['#000', '#000', '#ffd400', '#fff']],
-];
-function currentTheme() { try { return localStorage.getItem('cs-theme') || 'default'; } catch { return 'default'; } }
-function applyTheme(t) {
-  try { localStorage.setItem('cs-theme', t); } catch {}
-  if (t === 'default') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0a0e1a';
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg.length <= 7 ? bg : '#0a0e1a');
-}
 function tabLook(el) {
   const cur = currentTheme(), lang = currentLang();
   el.innerHTML = `
@@ -1219,7 +1204,7 @@ function tabLook(el) {
       ${row('Sprache der Oberfläche', `<select id="lk-lang" data-no-i18n>${LANGS.map(([k, n]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
     </div>`;
   H.$$('.theme-opt', el).forEach((b) => (b.onclick = () => {
-    applyTheme(b.dataset.k); H.$$('.theme-opt', el).forEach((x) => x.classList.toggle('on', x === b));
+    applyTheme(b.dataset.k, true); H.$$('.theme-opt', el).forEach((x) => x.classList.toggle('on', x === b));
   }));
   H.$('#lk-lang', el).onchange = (e) => setLang(e.target.value);
 }

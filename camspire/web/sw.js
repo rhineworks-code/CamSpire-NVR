@@ -1,6 +1,6 @@
 // CamSpire NVR – Service Worker: App-Installation, Offline-Grundgerüst, Push-Benachrichtigungen
-const VERSION = 'camspire-v1.20.1';
-const SHELL = ['/', '/static/style.css', '/static/app.js', '/static/settings.js', '/static/history.js', '/static/account.js', '/static/lock.js', '/static/i18n.js', '/static/training.js',
+const VERSION = 'camspire-v1.21.0';
+const SHELL = ['/', '/static/style.css', '/static/app.js', '/static/settings.js', '/static/history.js', '/static/account.js', '/static/lock.js', '/static/i18n.js', '/static/theme.js', '/static/training.js',
   '/static/icon.svg', '/static/icons/icon-192.png', '/static/icons/badge-96.png'];
 
 self.addEventListener('install', (e) => {
