@@ -136,7 +136,8 @@ export async function settingsPage(helpers, editId = null) {
   const canCfg = me.is_admin || me.perms.includes('settings');
   const tabs = [];
   if (canCfg) tabs.push(['cameras', 'Kameras'], ['detect', 'Erkennung'], ['faces', 'Gesichter'], ['alarm', 'Alarm & Kennzeichen'], ['record', 'Aufnahme & Speicher'], ['ha', 'Home Assistant'], ['access', 'Netzwerk']);
-  if (me.is_admin) tabs.push(['users', 'Benutzer'], ['training', 'Trainingsdaten'], ['system', 'System']);
+  if (me.is_admin) tabs.push(['users', 'Benutzer'], ['training', 'Trainingsdaten']);
+  if (me.is_admin || me.perms.includes('system')) tabs.push(['system', 'System']);
   tabs.push(['look', 'Darstellung'], ['account', 'Mein Konto']);
   if (canCfg) await load();
   if (H.state?.settingsTab) { S.tab = H.state.settingsTab; H.state.settingsTab = null; }   // Sprung von anderer Seite
@@ -200,6 +201,7 @@ function renderTab() {
     users: usersTab, account: accountTab, system: tabSystem, look: tabLook, training: tabTraining }[S.tab];
   H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
   const tab = S.tab;
+  if (tab !== 'system') { statusStop?.(); statusStop = null; clearInterval(logTimer); }
   Promise.resolve(r(el)).then(() => { if (S.tab === tab) foldCards(el, tab); });
 }
 
@@ -1094,8 +1096,16 @@ function tabAccess(el) {
 
 // ---------------------------------------------------------------- System (nur Admin)
 let logTimer = null;
+let statusStop = null;
 function tabSystem(el) {
   clearInterval(logTimer);
+  statusStop?.(); statusStop = null;
+  const status = document.createElement('div'); status.className = 'sys-status';
+  if (!H.state.me.is_admin) {               // Benutzer mit System-Recht: nur der Zustand
+    el.innerHTML = ''; el.append(status);
+    H.systemStatus(status).then((stop) => { statusStop = stop; });
+    return;
+  }
   el.innerHTML = `
     <div class="card form"><h3>Wartung</h3>
       ${row('Kameras neu laden', '<button class="btn" id="sy-reload">Neu laden</button>', 'alle Kamera-Verbindungen und go2rtc neu aufbauen – hilft bei hängendem Bild')}
@@ -1121,6 +1131,10 @@ function tabSystem(el) {
       ${row('Bestätigung', '<input type="text" id="rs-confirm" placeholder="ZURÜCKSETZEN eintippen" autocomplete="off">')}
       <button class="btn danger" id="rs-go" disabled>Auf Werkseinstellungen zurücksetzen</button>
     </div>`;
+  el.prepend(status);
+  H.systemStatus(status).then((stop) => {
+    if (status.isConnected) statusStop = stop; else stop?.();
+  });
   const waitBack = async () => {
     H.toast('CamSpire startet neu …');
     await new Promise((r) => setTimeout(r, 4000));
