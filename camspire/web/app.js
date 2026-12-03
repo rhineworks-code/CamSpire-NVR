@@ -9,6 +9,7 @@ const main = $('#main');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 const ICON = {
+  clock: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   person: '<svg viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M5 21c1-4 4-6 7-6s6 2 7 6"/></svg>',
   vehicle: '<svg viewBox="0 0 24 24"><path d="M5 17h14v-5l-2-5H7l-2 5zM5 12h14"/><circle cx="8" cy="17" r="2"/><circle cx="16" cy="17" r="2"/></svg>',
   animal: '<svg viewBox="0 0 24 24"><circle cx="5" cy="10" r="2"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="5" r="2"/><circle cx="19" cy="10" r="2"/><path d="M12 11c-3 0-6 4-6 7 0 2 2 3 6 3s6-1 6-3c0-3-3-7-6-7z"/></svg>',
@@ -427,7 +428,7 @@ pages.events = async () => {
   const f = state.eventsFilter;
   main.innerHTML = `
     <div class="page-head"><h1>Ereignisse</h1><span class="spacer"></span>
-      ${state.me?.is_admin || !state.me?.cameras ? `<button class="btn small" id="f-sum">${ICON.film}<span>Tag im Überblick</span></button>` : ''}</div>
+      ${state.me?.is_admin || !state.me?.cameras ? `<button class="btn small" id="f-sum" title="Tag im Überblick">${ICON.film}<span>Tag im Überblick</span><span class="sm-only">Überblick</span></button>` : ''}</div>
     <form class="searchbar" id="f-search">${ICON.search}<input type="search" id="f-q" placeholder="Suchen: „roter Transporter“, „Person mit Rucksack“, Name oder Kennzeichen" enterkeyhint="search" autocomplete="off">
       <button class="btn small" type="button" id="f-qx" hidden>${ICON.close}</button></form>
     <div class="filters">
@@ -517,9 +518,11 @@ async function openEvent(id) {
     <div class="m-head"><span class="count c-${ev.grp}">${ICON[ev.grp] || ''} ${esc(LABEL[ev.label] || ev.label)}</span>
       ${ev.ai_check === 'no' ? '<span class="ai-tag inline" title="Die KI-Prüfung hat im Bildausschnitt nichts erkannt">KI: Fehlalarm?</span>' : ''}
       <h2>${ev.sub_label ? esc(ev.sub_label) : ''}</h2><span class="spacer"></span>
+      <div class="m-actions">
       ${can('events_manage') && can('settings') && !['package', 'doorbell'].includes(ev.grp) ? `<button class="btn small" id="fp" title="Diese Stelle künftig für „${esc(LABEL[ev.label] || ev.label)}“ ignorieren">Fehlalarm</button>` : ''}
       ${can('events_manage') ? `<button class="btn small prot-btn ${ev.protected ? 'on' : ''}" id="prot" title="Geschützte Ereignisse werden nie automatisch gelöscht">${ev.protected ? ICON.lock + 'Geschützt' : ICON.unlock + 'Schützen'}</button>` : ''}
-      ${can('events_manage') ? `<button class="btn icon danger" id="del" title="Löschen" ${ev.protected ? 'disabled' : ''}>${ICON.trash}</button>` : ''}<button class="btn icon" data-close>${ICON.close}</button></div>
+      ${can('events_manage') ? `<button class="btn icon danger" id="del" title="Löschen" ${ev.protected ? 'disabled' : ''}>${ICON.trash}</button>` : ''}</div>
+      <button class="btn icon m-close" data-close title="Schließen">${ICON.close}</button></div>
     <div class="m-body"><div class="m-cols">
       <div>${media}</div>
       <div style="display:flex;flex-direction:column;gap:14px">
@@ -536,10 +539,11 @@ async function openEvent(id) {
           ${(ev.alerts || []).filter((a) => ['line', 'loiter'].includes(a.kind)).map((a) => `<dt>${a.kind === 'line' ? 'Linie' : 'Verweilt'}</dt><dd>${esc(a.name)} · ${fmtTime(a.ts)}${a.seconds ? ` (${a.seconds} s)` : ''}</dd>`).join('')}
           ${ev.protected ? `<dt>Schutz</dt><dd id="arch">${archText(ev)}</dd>` : ''}
         </dl></div>
+        ${can('history') ? `<a class="btn primary" href="#/history?cam=${ev.camera}&t=${(ev.start_ts - 5).toFixed(0)}" id="ev-hist">${ICON.clock || ''}Im Verlauf ansehen</a>` : ''}
+        ${can('download') && (ev.snapshot_url || ev.clip) ? `<div class="dl-row">
+          ${ev.snapshot_url ? `<a class="btn small" href="${ev.snapshot_url}" download>⬇ Bild</a>` : ''}
+          ${ev.clip ? `<a class="btn small" href="${ev.clip.url}" download>⬇ Video (MP4)</a>` : ''}</div>` : ''}
         ${faceBlock}
-        ${ev.snapshot_url && can('download') ? `<a class="btn small" href="${ev.snapshot_url}" download>Snapshot herunterladen</a>` : ''}
-        ${ev.clip && can('download') ? `<a class="btn small" href="${ev.clip.url}" download>Clip herunterladen (MP4)</a>` : ''}
-        ${can('history') ? `<a class="btn small" href="#/history?cam=${ev.camera}&t=${(ev.start_ts - 5).toFixed(0)}" id="ev-hist">Im Verlauf ansehen</a>` : ''}
       </div></div></div>`);
   const evv = $('#evvideo', card);
   if (evv && ev.clip?.hls) playHls(evv, ev.clip.hls, ev.clip.offset);
@@ -595,7 +599,9 @@ function archText(ev) {
 async function loadPersons() { try { state.persons = await api('/api/faces/persons'); } catch { state.persons = []; } }
 
 pages.faces = async () => {
-  if (!state.facesEnabled) { main.innerHTML = `<div class="page-head"><h1>Gesichter</h1></div><div class="empty">${ICON.empty}Gesichtserkennung ist in der Konfiguration deaktiviert.</div>`; return; }
+  if (!state.facesEnabled) { main.innerHTML = `<div class="page-head"><h1>Gesichter</h1></div><div class="empty">${ICON.empty}Die Gesichtserkennung ist ausgeschaltet.${can('settings') ? '<div style="margin-top:14px"><a class="btn primary" href="#/settings" id="fc-on">Einschalten</a></div>' : ''}</div>`;
+    if ($('#fc-on')) $('#fc-on').onclick = () => { state.settingsTab = 'faces'; };
+    return; }
   const tab = state.facesTab || 'unknown';
   await loadPersons();
   const clusters = await api('/api/faces/clusters');
@@ -689,7 +695,7 @@ async function updateUnknownBadge(n) {
 
 // ---------- System
 pages.system = async () => {
-  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn" id="clean">Jetzt aufräumen</button></div><div id="upd"></div><div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>`;
+  main.innerHTML = `<div class="page-head"><h1>System</h1><span class="spacer"></span><button class="btn small" id="clean" title="Alte Aufnahmen nach den eingestellten Regeln sofort löschen">Speicher aufräumen</button></div><div id="upd"></div><div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>`;
   if (state.me?.is_admin) updateCard($('#upd'));
   const xtra = async () => {
     const box = $('#xtra'); if (!box) return;
@@ -741,12 +747,12 @@ pages.system = async () => {
           ${st.storage?.usage ? `<dt>Frei auf dem NAS</dt><dd>${fmtBytes(st.storage.usage.free)}</dd>` : ''}
           <dt>Frei lokal</dt><dd>${fmtBytes(st.disk_free)}</dd>
           ${st.oldest ? `<dt>Älteste Aufnahme</dt><dd>${new Date(st.oldest * 1000).toLocaleDateString('de-DE')}</dd>` : ''}</dl></div>
-      <div class="card" style="grid-column:1/-1"><h3>Kameras</h3><div style="overflow-x:auto"><table>
+      <div class="card" style="grid-column:1/-1"><h3>Kameras</h3><div style="overflow-x:auto"><table class="cam-table">
         <tr><th>Kamera</th><th>Status</th><th>Auflösung</th><th>Codec · Keyframe</th><th>Dekodierung</th><th>Bilder/s</th><th>KI/s</th><th>Bewegung</th><th>Aufnahme</th></tr>
         ${Object.entries(s.cameras).map(([id, c]) => { const r = s.recording[id]; const cam = state.cams.find((x) => x.id === id);
-          return `<tr><td>${esc(cam?.name || id)}</td><td><span class="pill ${c.status === 'online' ? 'ok' : 'bad'}">${c.status}</span></td>
-          <td>${c.resolution.join('×')}</td><td>${['main', 'sub'].map((k) => s.codecs?.[id]?.[k]).filter(Boolean).map((x) => `${esc(String(x.codec).toUpperCase())}${x.gop ? ` <span class="${x.gop > 2.5 ? 'bad' : 'muted'}" title="Keyframe-Abstand – über 2,5 s verzögert den Bildaufbau">· ${x.gop}s</span>` : ''}`).join(' / ') || '–'}</td><td>${c.hwaccel ? 'GPU (NVDEC)' : 'CPU'}</td><td>${c.decode_fps}</td><td>${c.enabled ? c.detect_fps : 'aus'}</td>
-          <td>${c.motion ? '●' : '–'}</td><td>${r ? (r.recording ? `<span class="pill bad">● ${r.mode === 'continuous' ? 'Dauer' : 'REC'}</span>` : (Date.now() / 1000 - r.last_segment < 15 ? 'bereit' : '<span class="pill bad">kein Stream</span>')) : 'aus'}</td></tr>`; }).join('')}
+          return `<tr><td data-l="Kamera">${esc(cam?.name || id)}</td><td data-l="Status"><span class="pill ${c.status === 'online' ? 'ok' : 'bad'}">${c.status}</span></td>
+          <td data-l="Auflösung">${c.resolution.join('×')}</td><td data-l="Codec">${['main', 'sub'].map((k) => s.codecs?.[id]?.[k]).filter(Boolean).map((x) => `${esc(String(x.codec).toUpperCase())}${x.gop ? ` <span class="${x.gop > 2.5 ? 'bad' : 'muted'}" title="Keyframe-Abstand – über 2,5 s verzögert den Bildaufbau">· ${x.gop}s</span>` : ''}`).join(' / ') || '–'}</td><td data-l="Dekodierung">${c.hwaccel ? 'GPU (NVDEC)' : 'CPU'}</td><td data-l="Bilder/s">${c.decode_fps}</td><td data-l="KI/s">${c.enabled ? c.detect_fps : 'aus'}</td>
+          <td data-l="Bewegung">${c.motion ? '●' : '–'}</td><td data-l="Aufnahme">${r ? (r.recording ? `<span class="pill bad">● ${r.mode === 'continuous' ? 'Dauer' : 'REC'}</span>` : (Date.now() / 1000 - r.last_segment < 15 ? 'bereit' : '<span class="pill bad">kein Stream</span>')) : 'aus'}</td></tr>`; }).join('')}
       </table></div></div>
       <div class="card"><h3>Aktivität (7 Tage, nach Uhrzeit)</h3><div class="hours">${hours.map((n, h) => `<i title="${h}:00 – ${n}" style="height:${(n / hmax) * 100}%"></i>`).join('')}</div>
         <div style="display:flex;justify-content:space-between;color:var(--muted);font-size:11px;margin-top:4px"><span>0</span><span>6</span><span>12</span><span>18</span><span>23</span></div>
@@ -758,7 +764,7 @@ pages.system = async () => {
         <dt>API-Doku</dt><dd><a href="/api/docs" target="_blank" style="color:var(--accent)">/api/docs</a></dd></dl></div>`;
   };
   render(await api('/api/stats'));
-  $('#clean').onclick = async () => { $('#clean').disabled = true; await api('/api/storage/cleanup', { method: 'POST' }); render(await api('/api/stats')); $('#clean').disabled = false; toast('Aufgeräumt'); };
+  $('#clean').onclick = async () => { if (!confirm('Jetzt alles löschen, was laut Speicherdauer und Obergrenze fällig ist?')) return; $('#clean').disabled = true; await api('/api/storage/cleanup', { method: 'POST' }); render(await api('/api/stats')); $('#clean').disabled = false; toast('Aufgeräumt'); };
   const t = setInterval(async () => render(await api('/api/stats').catch(() => null)), 3000);
   return () => { clearInterval(t); clearInterval(xt); };
 };

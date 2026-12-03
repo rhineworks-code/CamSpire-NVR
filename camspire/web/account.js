@@ -146,6 +146,8 @@ async function enablePush() {
 export async function accountTab(el) {
   const me = await H.api('/api/me');
   el.innerHTML = `
+    <div class="card form"><h3>Benachrichtigungen</h3><div id="m-push"></div></div>
+    <div class="card form"><h3>App-Sperre</h3><div id="m-lock"></div></div>
     <div class="card form"><h3>Profil</h3>
       <div class="f-row"><div class="f-label">Benutzername</div><div class="f-ctl"><b>${H.esc(me.username)}</b> <span class="pill">${me.is_admin ? 'Admin' : 'Benutzer'}</span></div></div>
       <div class="f-row"><div class="f-label">Anzeigename</div><div class="f-ctl"><input type="text" id="m-name" value="${H.esc(me.display_name)}"><button class="btn small" id="m-name-save">Speichern</button></div></div>
@@ -163,8 +165,6 @@ export async function accountTab(el) {
       ${passkeysPossible() ? '<button class="btn primary small" id="m-pk-add">Passkey auf diesem Gerät hinzufügen</button>'
         : '<div class="storage-status bad">Nur über HTTPS möglich – öffne CamSpire über deine Domain (z. B. https://camspire-nvr.lws88.de).</div>'}
     </div>
-    <div class="card form"><h3>App-Sperre</h3><div id="m-lock"></div></div>
-    <div class="card form"><h3>Benachrichtigungen</h3><div id="m-push"></div></div>
     <div class="card form"><h3>${isAndroidApp() ? 'App' : 'App installieren'}</h3><div id="m-install"></div></div>
     <div class="card form"><h3>Angemeldete Geräte</h3><div id="m-sess"></div></div>
     <div class="card form"><h3>API-Tokens (z. B. für Home Assistant)</h3>

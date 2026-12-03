@@ -129,6 +129,7 @@ export async function settingsPage(helpers, editId = null) {
   if (me.is_admin) tabs.push(['users', 'Benutzer']);
   tabs.push(['account', 'Mein Konto']);
   if (canCfg) await load();
+  if (H.state?.settingsTab) { S.tab = H.state.settingsTab; H.state.settingsTab = null; }   // Sprung von anderer Seite
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   if (canCfg && S.meta.first_run && !Object.keys(S.cfg.cameras).length) S.tab = 'cameras';
   H.main.innerHTML = `
@@ -189,7 +190,30 @@ function renderTab() {
   const r = { cameras: tabCameras, detect: tabDetect, faces: tabFaces, alarm: tabAlarm, record: tabRecord, ha: tabHA, access: tabAccess,
     users: usersTab, account: accountTab }[S.tab];
   H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
-  r(el);
+  const tab = S.tab;
+  Promise.resolve(r(el)).then(() => { if (S.tab === tab) foldCards(el, tab); });
+}
+
+// Handy: lange Seiten als aufklappbare Abschnitte – nur der Titel ist sichtbar, ein Tipp klappt auf.
+const FOLD_TABS = ['detect', 'record', 'alarm', 'ha', 'faces'];
+function foldCards(el, tab) {
+  if (!FOLD_TABS.includes(tab) || !matchMedia('(max-width: 860px)').matches) return;
+  const cards = [...el.querySelectorAll(':scope > .card, :scope > div > .card')].filter((c) => c.querySelector(':scope > h3'));
+  if (cards.length < 3) return;
+  const key = `cs-open:${tab}`;
+  let open;
+  try { open = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch { open = null; }
+  if (!Array.isArray(open)) open = [cards[0].querySelector(':scope > h3').textContent];
+  cards.forEach((c) => {
+    const h = c.querySelector(':scope > h3');
+    c.classList.add('fold');
+    c.classList.toggle('open', open.includes(h.textContent));
+    h.onclick = () => {
+      c.classList.toggle('open');
+      const now = cards.filter((x) => x.classList.contains('open')).map((x) => x.querySelector(':scope > h3').textContent);
+      try { sessionStorage.setItem(key, JSON.stringify(now)); } catch {}
+    };
+  });
 }
 
 const onChange = () => updateBar();
@@ -946,6 +970,7 @@ function tabRecord(el) {
       : `${row('Ordner auf dem NAS', text('archive.folder', 'camspire-archiv'), 'nutzt die Netzwerkfestplatte von oben (Speicherort der Aufnahmen)')}`)
       + row('', '<button class="btn small" id="ar-test">Ziel testen</button> <span id="ar-res"></span>');
     bind(box, { cfg: S.cfg }, onChange);
+    if (!H.$('#ar-test', box)) return;
     H.$('#ar-test', box).onclick = async () => {
       const out = H.$('#ar-res', box); out.innerHTML = '<span class="muted">teste …</span>';
       try { const r = await H.api('/api/archive/test', { method: 'POST', json: S.cfg.archive }); out.innerHTML = `<span class="${r.ok ? 'good' : 'bad'}">${r.ok ? '✓' : '✕'} ${H.esc(r.message)}</span>`; }
