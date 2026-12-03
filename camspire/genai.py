@@ -12,7 +12,11 @@ import queue
 import threading
 import time
 
+import cv2
 import httpx
+import numpy as np
+
+from .config import GROUPS
 
 log = logging.getLogger("camspire.genai")
 
@@ -25,7 +29,11 @@ class GenAi:
         self.failed = 0
         self.last_error: str | None = None
         self.last_ms = 0
+        self.vq: queue.Queue = queue.Queue(maxsize=50)
+        self.verified = 0
+        self.rejected = 0
         threading.Thread(target=self._loop, name="genai", daemon=True).start()
+        threading.Thread(target=self._vloop, name="genai-verify", daemon=True).start()
 
     @property
     def cfg(self):
@@ -45,27 +53,83 @@ class GenAi:
 
     def status(self) -> dict:
         return {"enabled": self.cfg.enabled, "queue": self.q.qsize(), "done": self.done, "failed": self.failed,
-                "last_error": self.last_error, "last_ms": self.last_ms}
+                "last_error": self.last_error, "last_ms": self.last_ms, "verified": self.verified,
+                "rejected": self.rejected}
+
+    # ------------------------------------------------------------------ Erkennung prüfen
+    def wants_verify(self, ev: dict) -> bool:
+        c = self.cfg
+        return bool(c.enabled and c.model and c.verify and ev.get("label") in WORD)
+
+    def verify(self, ev: dict, frame: np.ndarray, box, done) -> bool:
+        """Bildausschnitt um das erkannte Objekt prüfen lassen; done(result) kommt aus dem Prüf-Thread.
+        result: {"check": "ok"|"no"|"other", "seen": deutsches Wort, "label": korrigiertes Label|None} oder None bei Fehler."""
+        if not self.wants_verify(ev) or frame is None:
+            return False
+        jpeg = crop_jpeg(frame, box)
+        if jpeg is None:
+            return False
+        try:
+            self.vq.put_nowait((ev, jpeg, done))
+            return True
+        except queue.Full:
+            return False
+
+    def _vloop(self) -> None:
+        while True:
+            ev, jpeg, done = self.vq.get()
+            res = None
+            try:
+                res = self.check_crop(jpeg, ev["label"])
+                self.verified += 1
+                if res["check"] == "no":
+                    self.rejected += 1
+                log.info("[%s] KI-Prüfung %s: erkannt %s, KI sieht „%s“ -> %s", ev.get("camera"), ev.get("id"),
+                         ev.get("label"), res["seen"], res["check"])
+            except Exception as e:
+                self.last_error = str(e)[:300]
+                log.warning("KI-Prüfung für %s fehlgeschlagen: %s", ev.get("id"), e)
+            try:
+                done(res)
+            except Exception:
+                log.exception("KI-Prüfung weitergeben")
+
+    def check_crop(self, jpeg: bytes, label: str) -> dict:
+        c = self.cfg
+        answer = self.describe_image(jpeg, VERIFY_PROMPT, cfg=c, max_tokens=6, timeout=min(c.timeout, 30))
+        word = "".join(ch for ch in answer.lower().split()[0] if ch.isalpha()) if answer.split() else ""
+        seen = SEEN.get(word)
+        if seen is None:
+            seen = next((v for k, v in SEEN.items() if k in answer.lower()), "unklar")
+        expected = WORD.get(label)
+        if seen == "unklar" or seen == expected:
+            return {"check": "ok", "seen": seen, "label": None}
+        if seen == "nichts":
+            return {"check": "no", "seen": seen, "label": None}
+        new = SEEN_LABEL.get(seen)
+        return {"check": "other", "seen": seen, "label": new}
 
     # ------------------------------------------------------------------ Modell fragen
-    def describe_image(self, jpeg: bytes, prompt: str | None = None, cfg=None) -> str:
+    def describe_image(self, jpeg: bytes, prompt: str | None = None, cfg=None, max_tokens: int = 80,
+                       timeout: float | None = None) -> str:
         c = cfg or self.cfg
+        to = timeout or c.timeout
         prompt = prompt or c.prompt
         img = base64.b64encode(jpeg).decode()
         url = c.url.rstrip("/")
         t0 = time.time()
         if c.provider == "ollama":
-            r = httpx.post(f"{url}/api/generate", timeout=c.timeout, json={
+            r = httpx.post(f"{url}/api/generate", timeout=to, json={
                 "model": c.model, "prompt": prompt, "images": [img], "stream": False,
-                "options": {"temperature": 0.2, "num_predict": 80}, "keep_alive": "30m"})
+                "options": {"temperature": 0.1, "num_predict": max_tokens}, "keep_alive": "30m"})
             if r.status_code != 200:
                 raise RuntimeError(f"Ollama {r.status_code}: {r.text[:200]}")
             text = r.json().get("response", "")
         else:
             base = url if url.endswith("/v1") else f"{url}/v1"
             headers = {"Authorization": f"Bearer {c.api_key}"} if c.api_key else {}
-            r = httpx.post(f"{base}/chat/completions", timeout=c.timeout, headers=headers, json={
-                "model": c.model, "temperature": 0.2, "max_tokens": 80,
+            r = httpx.post(f"{base}/chat/completions", timeout=to, headers=headers, json={
+                "model": c.model, "temperature": 0.1, "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": [
                     {"type": "text", "text": prompt},
                     {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{img}"}}]}]})
@@ -89,7 +153,13 @@ class GenAi:
         path = self.ctx.paths.media / ev["snapshot"]
         if not path.exists():
             return
-        text = self.describe_image(path.read_bytes())
+        row = self.ctx.db.one("SELECT ai_check FROM events WHERE id=?", (ev["id"],))
+        if row and row["ai_check"] == "no":
+            return                                   # laut Prüfung nichts zu sehen – keine Beschreibung erfinden
+        prompt = self.cfg.prompt
+        if "eindeutig" not in prompt:
+            prompt += " Beschreibe nur, was eindeutig zu sehen ist; Schatten und dunkle Stellen sind keine Personen."
+        text = self.describe_image(path.read_bytes(), prompt)
         if not text:
             return
         self.done += 1
@@ -114,3 +184,43 @@ def clean(text: str) -> str:
             t = t[len(prefix):]
             t = t[:1].upper() + t[1:]
     return t[:300]
+
+
+# Prüfung: kleiner Bildausschnitt, ein Wort als Antwort – schnell und robust auch für kleine Modelle
+VERIFY_PROMPT = ("Bildausschnitt einer Überwachungskamera. Was ist darauf eindeutig zu erkennen? Antworte mit genau "
+                 "einem Wort aus dieser Liste: Person, Hund, Katze, Vogel, Auto, Fahrrad, Motorrad, Nichts. "
+                 "Schatten, Spiegelungen, Türgriffe, Pflanzen, Säcke und andere Gegenstände sind „Nichts“.")
+WORD = {"person": "person", "dog": "hund", "cat": "katze", "bird": "vogel", "car": "auto", "truck": "auto",
+        "bus": "auto", "bicycle": "fahrrad", "motorcycle": "motorrad"}
+SEEN = {"person": "person", "mensch": "person", "mann": "person", "frau": "person", "kind": "person",
+        "hund": "hund", "katze": "katze", "vogel": "vogel", "auto": "auto", "fahrzeug": "auto", "lkw": "auto",
+        "wagen": "auto", "fahrrad": "fahrrad", "motorrad": "motorrad", "nichts": "nichts", "nein": "nichts",
+        "schatten": "nichts", "gegenstand": "nichts", "keine": "nichts", "kein": "nichts", "leer": "nichts"}
+SEEN_LABEL = {"person": "person", "hund": "dog", "katze": "cat", "vogel": "bird", "auto": "car",
+              "fahrrad": "bicycle", "motorrad": "motorcycle"}
+
+
+def crop_jpeg(img: np.ndarray, box, size: int = 448) -> bytes | None:
+    """Quadratischer Ausschnitt um das Objekt mit etwas Umgebung."""
+    try:
+        H, W = img.shape[:2]
+        x1, y1, x2, y2 = [float(v) for v in box]
+        side = max(x2 - x1, y2 - y1) * 1.5 + 16
+        cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+        sx1, sy1 = int(max(0, cx - side / 2)), int(max(0, cy - side / 2))
+        sx2, sy2 = int(min(W, cx + side / 2)), int(min(H, cy + side / 2))
+        crop = img[sy1:sy2, sx1:sx2]
+        if not crop.size:
+            return None
+        s = size / max(crop.shape[:2])
+        if s < 1:
+            crop = cv2.resize(crop, (max(1, int(crop.shape[1] * s)), max(1, int(crop.shape[0] * s))),
+                              interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        return buf.tobytes() if ok else None
+    except Exception:
+        return None
+
+
+def group_of(label: str) -> str:
+    return GROUPS.get(label, label)

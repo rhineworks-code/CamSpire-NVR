@@ -179,6 +179,11 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .grid-events { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
   .modal { padding: 0; align-items: end; }
   .modal-card { border-radius: 20px 20px 0 0; max-height: 92vh; }
+  /* Kopfzeile darf umbrechen, Schließen bleibt immer oben rechts sichtbar */
+  .m-head { flex-wrap: wrap; gap: 8px; padding: 12px 60px 12px 14px; }
+  .m-head h2 { font-size: 16px; }
+  .m-head .spacer { flex-basis: 0; }
+  .m-head > [data-close] { position: absolute; top: 10px; right: 10px; }
 }
 
 /* ---------- Einstellungen ---------- */
@@ -633,3 +638,10 @@ body.locked > *:not(#lock):not(#modal):not(#toasts) { visibility: hidden !import
   color: #c8cfe0; display: grid; place-items: center; cursor: pointer; backdrop-filter: blur(6px); }
 .tl-zbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .tl-zbtn:hover { color: #fff; border-color: rgba(255,255,255,.2); }
+
+/* KI-Prüfung */
+.ev.ai-no { opacity: .55; }
+.ev.ai-no:hover { opacity: 1; }
+.ai-tag { position: absolute; right: 8px; bottom: 8px; background: rgba(10,14,28,.85); border: 1px solid var(--line); color: #fbbf24;
+  font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; }
+.ai-tag.inline { position: static; }

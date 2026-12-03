@@ -10,7 +10,7 @@ from typing import Any
 import cv2
 import numpy as np
 
-from .config import GROUP_NAMES, Config, Paths
+from .config import GROUPS, GROUP_NAMES, Config, Paths
 from .db import Database
 from .plates import match_known
 from .tracker import Track
@@ -34,10 +34,13 @@ class ActiveEvent:
         self.lines: set[str] = set()
         self.alerts: list[dict] = []
         self.plate: str | None = None
+        self.ai_label: str | None = None     # von der KI-Prüfung korrigiert (z. B. Hund -> Person)
 
     def payload(self, end_ts: float | None = None) -> dict[str, Any]:
         t = self.track
-        return {"id": self.id, "camera": self.camera, "label": t.label, "grp": t.group,
+        label = self.ai_label or t.label
+        grp = GROUPS.get(label, t.group) if self.ai_label else t.group
+        return {"id": self.id, "camera": self.camera, "label": label, "grp": grp,
                 "start_ts": self.start_ts, "end_ts": end_ts, "top_score": round(self.top_score, 3),
                 "score": round(t.score, 3), "box": [round(v, 1) for v in self.best_box],
                 "zones": sorted(self.zones), "current_zones": sorted(t.current_zones),
@@ -96,10 +99,56 @@ class EventManager:
         if self.mqtt:
             self.mqtt.event("new", p)
             self.mqtt.snapshot(cam, t.group, ev.best_frame, ev.best_box)
-        if self.push and notify:
+        held = False
+        if self.genai is not None and self.genai.wants_verify(p):
+            held = self._verify(ev, p, notify)
+        if self.push and notify and not held:
             self.push.event(p)
         for n in sorted(t.lines):
             self._add_alert(ev, "line", n, ts)
+
+    def _verify(self, ev: ActiveEvent, p: dict, notify: bool) -> bool:
+        """KI prüft den Ausschnitt. Gibt True zurück, wenn die Push-Meldung bis zum Ergebnis zurückgehalten wird."""
+        g = self.cfg.genai
+        hold = bool(self.push and notify and g.verify_push)
+        state = {"sent": False}
+        lock = threading.Lock()
+
+        def send(label: str | None = None) -> None:
+            with lock:
+                if state["sent"]:
+                    return
+                state["sent"] = True
+            if hold:
+                q = dict(p)
+                if label:
+                    q.update(label=label, grp=GROUPS.get(label, q["grp"]))
+                self.push.event(q)
+
+        def done(res: dict | None) -> None:
+            if not res:
+                send()
+                return
+            label = res.get("label")
+            if res["check"] == "other" and label:
+                if ev.id in self.active:
+                    ev.ai_label = label
+                self.db.execute("UPDATE events SET label=?, grp=? WHERE id=?", (label, GROUPS.get(label, p["grp"]), ev.id))
+            self.db.execute("UPDATE events SET ai_check=?, ai_seen=? WHERE id=?", (res["check"], res["seen"], ev.id))
+            row = self.db.one("SELECT * FROM events WHERE id=?", (ev.id,))
+            if row:
+                self.hub.publish({"type": "event", "action": "update", "event": self.db.event_out(row)})
+            if res["check"] == "no":
+                with lock:
+                    state["sent"] = True             # Fehlalarm: keine Push-Meldung
+                return
+            send(label if res["check"] == "other" else None)
+
+        if not self.genai.verify(p, ev.best_frame, ev.best_box, done):
+            return False
+        if hold:
+            threading.Timer(max(2, g.verify_wait), send).start()   # Modell zu langsam -> trotzdem melden
+        return hold
 
     def _update(self, ev: ActiveEvent, frame: np.ndarray, ts: float) -> None:
         t = ev.track

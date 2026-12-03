@@ -94,7 +94,8 @@ class Database:
         self.conn.executescript(SCHEMA)
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(events)").fetchall()}
         for col, ddl in (("lines", "TEXT DEFAULT '[]'"), ("alerts", "TEXT DEFAULT '[]'"), ("plate", "TEXT"),
-                         ("protected", "INTEGER DEFAULT 0"), ("archived", "TEXT"), ("archive_tries", "INTEGER DEFAULT 0")):
+                         ("protected", "INTEGER DEFAULT 0"), ("archived", "TEXT"), ("archive_tries", "INTEGER DEFAULT 0"),
+                         ("ai_check", "TEXT"), ("ai_seen", "TEXT")):
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
         scols = {r[1] for r in self.conn.execute("PRAGMA table_info(segments)").fetchall()}

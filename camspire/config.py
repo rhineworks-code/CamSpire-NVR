@@ -225,7 +225,11 @@ class GenAiCfg(BaseModel):
     api_key: str = ""
     prompt: str = ("Beschreibe in einem kurzen deutschen Satz (höchstens 20 Wörter), was auf diesem Bild einer "
                    "Überwachungskamera passiert. Nenne Personen, Fahrzeuge, Tiere, Kleidung, Farben und was sie tun. "
-                   "Keine Einleitung, keine Vermutungen über Namen.")
+                   "Beschreibe nur, was eindeutig zu sehen ist – Schatten, Spiegelungen oder dunkle Stellen sind "
+                   "keine Personen. Keine Einleitung, keine Vermutungen über Namen.")
+    verify: bool = True           # KI prüft jede Erkennung am Bildausschnitt (Fehlalarm? falsches Tier/Person?)
+    verify_push: bool = True      # Push erst nach der Prüfung senden (höchstens verify_wait Sekunden warten)
+    verify_wait: int = 10
     groups: list[str] = Field(default_factory=lambda: ["person", "vehicle", "animal", "package", "doorbell"])
     push_update: bool = True      # Push-Meldung durch die Beschreibung ersetzen, sobald sie fertig ist
     timeout: int = 120            # s – das erste Laden des Modells kann dauern

@@ -386,13 +386,15 @@ function ptzPanel(el, cam) {
 
 // ---------- Ereignisse
 function eventCard(ev) {
-  const el = document.createElement('div'); el.className = 'ev'; el.dataset.id = ev.id;
+  const el = document.createElement('div'); el.className = 'ev' + (ev.ai_check === 'no' ? ' ai-no' : ''); el.dataset.id = ev.id;
   const cam = state.cams.find((c) => c.id === ev.camera);
   const thumb = ev.thumb_url || `/api/cameras/${ev.camera}/latest.jpg?boxes=0&w=320`;
   el.innerHTML = `
     <div class="thumb"><img loading="lazy" src="${thumb}" alt="">
       <span class="tag count c-${ev.grp}">${ICON[ev.grp] || ''} ${esc(LABEL[ev.label] || ev.label)}</span>
       ${ev.active ? '<span class="live">LIVE</span>' : ''}
+      ${ev.ai_check === 'no' ? '<span class="ai-tag" title="Die KI-Prüfung hat im Bildausschnitt nichts erkannt">KI: Fehlalarm?</span>'
+        : ev.ai_check === 'other' ? `<span class="ai-tag" title="Von der KI-Prüfung korrigiert">KI: ${esc(ev.ai_seen || '')}</span>` : ''}
       ${ev.protected ? `<span class="prot" title="Geschützt – wird nicht automatisch gelöscht">${ICON.lock}</span>` : ''}
       ${ev.face_thumb_url ? `<img class="face" src="${ev.face_thumb_url}" alt="">` : ''}</div>
     <div class="body">
@@ -513,6 +515,7 @@ async function openEvent(id) {
     </div>` : '';
   const card = openModal(`
     <div class="m-head"><span class="count c-${ev.grp}">${ICON[ev.grp] || ''} ${esc(LABEL[ev.label] || ev.label)}</span>
+      ${ev.ai_check === 'no' ? '<span class="ai-tag inline" title="Die KI-Prüfung hat im Bildausschnitt nichts erkannt">KI: Fehlalarm?</span>' : ''}
       <h2>${ev.sub_label ? esc(ev.sub_label) : ''}</h2><span class="spacer"></span>
       ${can('events_manage') && can('settings') && !['package', 'doorbell'].includes(ev.grp) ? `<button class="btn small" id="fp" title="Diese Stelle künftig für „${esc(LABEL[ev.label] || ev.label)}“ ignorieren">Fehlalarm</button>` : ''}
       ${can('events_manage') ? `<button class="btn small prot-btn ${ev.protected ? 'on' : ''}" id="prot" title="Geschützte Ereignisse werden nie automatisch gelöscht">${ev.protected ? ICON.lock + 'Geschützt' : ICON.unlock + 'Schützen'}</button>` : ''}
