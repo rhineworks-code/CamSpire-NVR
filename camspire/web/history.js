@@ -158,7 +158,7 @@ export async function historyPage(helpers, params = {}) {
   // Immer nur eine Anfrage gleichzeitig; Wünsche während einer laufenden Anfrage werden danach einmal nachgeholt.
   const DL = { busy: false, again: false, againForce: false };
   async function ensureData(force = false) {
-    if (DL.busy) { DL.again = true; DL.againForce ||= force; return; }
+    if (DL.busy) { DL.again = true; DL.againForce ||= force; return DL.p; }
     const span = Math.max(viewSpan() * 2, 6 * 3600);
     // geladen werden muss, was sichtbar ist (Ansicht kann unabhängig von der Abspielposition gescrollt sein)
     const lo = Math.min(S.t, viewTop() - viewSpan()), hi = Math.max(S.t, viewTop());
@@ -168,6 +168,7 @@ export async function historyPage(helpers, params = {}) {
     const mid = (lo + hi) / 2;
     const a = Math.min(lo, mid - span), b = Math.min(now() + 60, Math.max(hi, mid + span));
     DL.busy = true;
+    let release; DL.p = new Promise((r) => (release = r));
     try {
       const r = await H.api(`/api/timeline?camera=${cam}&start=${a}&end=${b}`);
       if (cam !== S.cam) return;
@@ -176,12 +177,15 @@ export async function historyPage(helpers, params = {}) {
       renderEventStrip(); draw();
       loadPreviews(a, b, force);
     } catch {} finally {
-      DL.busy = false;
+      DL.busy = false; release();
       if (DL.again) { const f = DL.againForce; DL.again = DL.againForce = false; setTimeout(() => ensureData(f), 50); }
     }
   }
   const rangeAt = (t) => S.ranges.find(([a, b]) => t >= a - 0.5 && t < b);
   const nextRange = (t) => S.ranges.find(([a]) => a > t);
+  const prevRange = (t) => [...S.ranges].reverse().find(([, b]) => b <= t);
+  // Wiedergabe-Start, wenn an der Stelle nichts aufgenommen ist: nächste Aufnahme, sonst die letzte davor
+  const playableFrom = (t) => { const n = nextRange(t); if (n) return n[0]; const p = prevRange(t); return p ? Math.max(p[0], p[1] - 30) : null; };
 
   // ---------------------------------------------------------------- Zeichnen
   // Ansicht und Abspielposition sind getrennt: S.top = Zeit am oberen Rand der Zeitachse.
@@ -330,7 +334,7 @@ export async function historyPage(helpers, params = {}) {
   }
   function destroyHls() { if (S.hls) { S.hls.destroy(); S.hls = null; } S.frags = []; S.pl = [0, 0]; video.removeAttribute('src'); }
 
-  async function seek(t, play = S.playing) {
+  async function seek(t, play = S.playing, opts = {}) {
     clearTimeout(seekTimer);
     const token = ++S.seq;                       // nur die letzte Anfrage zählt
     if (S.live) stopLive();
@@ -338,14 +342,20 @@ export async function historyPage(helpers, params = {}) {
     { const h = tl.clientHeight, py = (viewTop() - S.t) / S.spp; if (py < 0 || py > h) { S.top = null; S.viewHold = 0; } }   // Sprung außerhalb der Ansicht -> mitnehmen
     draw();
     await ensureData();
+    if (S.t < S.win[0] || S.t > S.win[1]) await ensureData(true);
     if (token !== S.seq) return;
     const r = rangeAt(S.t);
     if (!r) {
-      video.pause(); video.hidden = true;
-      const n = nextRange(S.t);
+      // Abspielen gewünscht, aber hier keine Aufnahme (z. B. nur Ereignis-Aufnahme): zur nächsten springen
+      if (play && !opts.noSkip) { const to = playableFrom(S.t); if (to !== null) return seek(to, true, { noSkip: true }); }
+      video.pause(); video.hidden = true; S.playing = false; setPlayIcon();
+      const n = nextRange(S.t), pr = prevRange(S.t);
       gap.hidden = false;
-      gap.innerHTML = `<div>Keine Aufnahme um ${hms(S.t)}</div>${n ? `<button class="btn small primary" id="h-jump">Nächste Aufnahme ${hm(n[0])} ▶</button>` : ''}`;
-      const j = H.$('#h-jump'); if (j) j.onclick = () => seek(n[0], true);
+      gap.innerHTML = `<div>Keine Aufnahme um ${hms(S.t)}</div><div class="row">`
+        + (pr ? `<button class="btn small" id="h-jprev">◀ ${hm(Math.max(pr[0], pr[1] - 30))}</button>` : '')
+        + (n ? `<button class="btn small primary" id="h-jump">Nächste ${hm(n[0])} ▶</button>` : '') + '</div>';
+      const j = H.$('#h-jump'); if (j) j.onclick = () => seek(n[0], true, { noSkip: true });
+      const jp = H.$('#h-jprev'); if (jp) jp.onclick = () => seek(Math.max(pr[0], pr[1] - 30), true, { noSkip: true });
       badge.textContent = ''; badge.className = 'hist-badge';
       S.followers.forEach((f) => f.sync(S.t, false, S.speed));
       return;
@@ -510,7 +520,7 @@ export async function historyPage(helpers, params = {}) {
     let v = 0;
     if (y < zone) v = (zone - y) / zone;
     else if (y > h - zone) v = -(y - (h - zone)) / zone;
-    if (v) {
+    if (v && pill.moved) {
       S.top = Math.min(now() + h * 0.5 * S.spp, S.top + v * v * Math.sign(v) * 6 * S.spp);   // max. ~6 px pro Bild
       pillTo(y);
     }
@@ -530,9 +540,9 @@ export async function historyPage(helpers, params = {}) {
     S.top = viewTop();
     if (inBox(S.edgeBox, e) && !S.pillBox) { S.top = defaultTop(tl.clientHeight); draw(); return; }   // Pfeil: zur Marke springen
     if (onPill(e)) {
-      pill = { y: yIn(e), wasPlaying: S.playing, off: yIn(e) - playY(tl.clientHeight) };
-      S.dragging = true; if (S.live) stopLive(); video.pause();
-      dragTime.textContent = hms(S.t); dragTime.hidden = false; previewAt(S.t);
+      pill = { y: yIn(e), y0: yIn(e), wasPlaying: S.playing, wasLive: S.live, off: yIn(e) - playY(tl.clientHeight) };
+      S.dragging = true; video.pause();
+      dragTime.textContent = hms(S.t); dragTime.hidden = false;
       cv.style.cursor = 'grabbing'; edgeLoop(); draw();
       return;
     }
@@ -540,7 +550,11 @@ export async function historyPage(helpers, params = {}) {
     cv.style.cursor = 'grabbing';
   });
   cv.addEventListener('pointermove', (e) => {
-    if (pill) { pill.y = yIn(e) - pill.off; pillTo(pill.y); return; }
+    if (pill) {
+      if (!pill.moved && Math.abs(yIn(e) - pill.y0) < 4) return;       // noch kein echtes Ziehen
+      if (!pill.moved) { pill.moved = true; if (S.live) stopLive(); }
+      pill.y = yIn(e) - pill.off; pillTo(pill.y); return;
+    }
     if (!drag) return;
     const dy = e.clientY - drag.y;
     if (Math.abs(dy) > 3) drag.moved = true;
@@ -551,8 +565,9 @@ export async function historyPage(helpers, params = {}) {
     if (pill) {
       const p = pill; pill = null; S.dragging = false; cancelAnimationFrame(edgeRaf); holdView();
       dragTime.hidden = true;
+      if (!p.moved) { hidePreview(); if (p.wasLive) { draw(); return; } if (p.wasPlaying) video.play().catch(() => {}); draw(); return; }
       setTimeout(hidePreview, 4000);                    // Sicherheitsnetz, falls kein „seeked“ kommt
-      seek(S.t, p.wasPlaying); draw(); return;
+      seek(S.t, p.wasPlaying || p.wasLive); draw(); return;
     }
     if (!drag) return;
     const d = drag; drag = null;
@@ -586,7 +601,11 @@ export async function historyPage(helpers, params = {}) {
 
   // ---------------------------------------------------------------- Knöpfe
   H.$('#h-play').onclick = () => {
-    if (S.live) { seek(now() - 30, true); return; }
+    if (S.live) {                                   // Live -> letzte Aufnahme abspielen
+      const last = S.ranges[S.ranges.length - 1];
+      seek(last ? (last[1] > now() - 60 ? now() - 30 : Math.max(last[0], last[1] - 30)) : now() - 30, true);
+      return;
+    }
     if (S.playing) { video.pause(); S.playing = false; S.followers.forEach((f) => f.video.pause()); } else { seek(S.t, true); return; }
     setPlayIcon();
   };
