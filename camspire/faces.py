@@ -158,6 +158,21 @@ class FaceState:
 # =============================================================================
 # Engine
 # =============================================================================
+# Stufen pro Kamera: (min. Gesichtsbreite px, min. Qualität, Detektor-Schwelle, Person mind. x-mal Gesichtsgröße)
+LEVELS = {
+    1: (48, 0.40, 0.60, 2.5),   # sehr streng – nur große, scharfe, frontale Gesichter
+    2: (40, 0.32, 0.52, 2.2),
+    3: (32, 0.25, 0.45, 2.0),   # normal
+    4: (26, 0.18, 0.40, 1.8),
+    5: (20, 0.12, 0.35, 1.6),   # sehr empfindlich – auch kleine/seitliche Gesichter (mehr Fehlzuordnungen möglich)
+}
+LEVEL_NAMES = {1: "sehr streng", 2: "streng", 3: "normal", 4: "empfindlich", 5: "sehr empfindlich"}
+
+
+def level_params(level: int | None) -> tuple[int, float, float, float]:
+    return LEVELS.get(int(level or 3), LEVELS[3])
+
+
 class FaceEngine:
     def __init__(self, cfg: FacesCfg, paths: Paths, db: Database, device: str, gpu_id: int) -> None:
         self.cfg, self.paths, self.db = cfg, paths, db
@@ -208,7 +223,7 @@ class FaceEngine:
         d = self.stats.setdefault(camera, {})
         d[key] = d.get(key, 0) + 1
 
-    def submit(self, track: Any, frame: np.ndarray, camera: str) -> None:
+    def submit(self, track: Any, frame: np.ndarray, camera: str, level: int = 3) -> None:
         st: FaceState = track.face or FaceState()
         track.face = st
         if st.done or st.attempts >= 40:
@@ -218,7 +233,8 @@ class FaceEngine:
             return
         x1, y1, x2, y2 = [int(v) for v in track.box]
         bw, bh = x2 - x1, y2 - y1
-        if bh < 2.0 * self.cfg.min_face_size or bw < self.cfg.min_face_size * 0.8:
+        min_face, _, _, body = level_params(level)
+        if bh < body * min_face or bw < min_face * 0.8:
             if now - track.last_face_ts > 2:
                 track.last_face_ts = now
                 self._count(camera, "person_small")
@@ -230,7 +246,7 @@ class FaceEngine:
         crop = frame[cy1:cy2, cx1:cx2].copy()
         track.last_face_ts = now
         try:
-            self.q.put_nowait(("live", st, crop, camera))
+            self.q.put_nowait(("live", st, crop, camera, level))
             st.attempts += 1
         except queue.Full:
             self.dropped += 1
@@ -240,18 +256,22 @@ class FaceEngine:
             job = self.q.get()
             try:
                 if job[0] == "live":
-                    self._process(job[1], job[2], job[3])
+                    self._process(job[1], job[2], job[3], job[4])
             except Exception:
                 log.exception("Gesichtsverarbeitung")
 
-    def analyze(self, img: np.ndarray, camera: str | None = None) -> FaceSample | None:
-        faces = self.det.detect(img, 0.45)
+    def analyze(self, img: np.ndarray, camera: str | None = None, level: int | None = None) -> FaceSample | None:
+        if level is None:      # Bilder hochladen/anlernen: globale Werte
+            min_face, det_thr = self.cfg.min_face_size, 0.45
+        else:
+            min_face, _, det_thr, _ = level_params(level)
+        faces = self.det.detect(img, det_thr)
         if not faces:
             if camera:
                 self._count(camera, "no_face")
             return None
         box, score, kps = max(faces, key=lambda f: (f[0][2] - f[0][0]) * f[1])
-        if box[2] - box[0] < self.cfg.min_face_size:
+        if box[2] - box[0] < min_face:
             if camera:
                 self._count(camera, "face_small")
             return None
@@ -259,13 +279,13 @@ class FaceEngine:
         q = face_quality(box, kps, score, aligned)
         return FaceSample(self.rec.embed(aligned), q, aligned)
 
-    def _process(self, st: FaceState, crop: np.ndarray, camera: str = "") -> None:
+    def _process(self, st: FaceState, crop: np.ndarray, camera: str = "", level: int = 3) -> None:
         self._count(camera, "checked")
-        fs = self.analyze(crop, camera)
+        fs = self.analyze(crop, camera, level)
         self.processed += 1
         if fs is None:
             return
-        if fs.quality < self.cfg.min_quality:
+        if fs.quality < level_params(level)[1]:
             self._count(camera, "low_quality")
             return
         self._count(camera, "usable")

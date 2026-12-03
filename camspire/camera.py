@@ -250,7 +250,7 @@ class CameraWorker:
                 self.plates.submit(self, t, frame, ts)
             if (self.faces and self.cam.faces and t.label == "person" and t.confirmed
                     and not t.stationary and t.misses == 0):
-                self.faces.submit(t, frame, self.cam.id)
+                self.faces.submit(t, frame, self.cam.id, self.cam.face_level)
             # require_zone: Ereignis nur, wenn das Objekt mindestens einmal in einer Zone war
             # require_movement: unbewegte „Personen“ (Türknauf, Jacke am Haken, Statue) lösen nichts aus
             t.eligible = ((not self.cam.require_zone) or bool(t.zones) or bool(t.lines)) and \

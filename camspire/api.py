@@ -797,7 +797,7 @@ def create_app(ctx) -> FastAPI:
                 continue
             w = ctx.workers.get(cid)
             res = getattr(w, "detect_res", None) if w else None
-            out.append({"id": cid, "name": cam.name, "stream": cam.detect.stream if cam.sub else "main",
+            out.append({"id": cid, "name": cam.name, "stream": cam.detect.stream if cam.sub else "main", "level": cam.face_level,
                         "res": res, **ctx.faces.stats.get(cid, {})})
         return {"cameras": out}
 

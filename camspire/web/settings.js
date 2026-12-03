@@ -39,6 +39,10 @@ const num = (path, min, max, step = 1, obj = 'cfg') => `<input type="number" dat
 const range = (path, min, max, step, fmt = 'v', obj = 'cfg') => `<div class="range"><input type="range" data-bind="${path}" data-kind="num" data-obj="${obj}" min="${min}" max="${max}" step="${step}"><output data-fmt="${fmt}"></output></div>`;
 const select = (path, opts, obj = 'cfg') => `<select data-bind="${path}" data-kind="str" data-obj="${obj}">${opts.map(([v, l]) => `<option value="${H.esc(v)}">${H.esc(l)}</option>`).join('')}</select>`;
 const seg = (path, opts, obj = 'cfg') => `<div class="seg" data-bind="${path}" data-kind="seg" data-obj="${obj}">${opts.map(([v, l]) => `<button type="button" data-v="${H.esc(v)}">${H.esc(l)}</button>`).join('')}</div>`;
+// Gesichtserkennung: 5 Stufen pro Kamera
+const FACE_LEVELS = [['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['5', '5']];
+const FACE_LEVEL_HINT = { 1: 'sehr streng – nur große, scharfe, frontale Gesichter', 2: 'streng', 3: 'normal – für die meisten Kameras',
+  4: 'empfindlich – auch kleinere/seitliche Gesichter', 5: 'sehr empfindlich – für weit entfernte Kameras, mehr Fehlzuordnungen möglich' };
 const fmtOut = (fmt, v) => fmt === 'pct1' ? `${(v * 100).toFixed(2).replace('.', ',')} %` : fmt === 'pct' ? `${Math.round(v * 100)} %` : fmt === 's' ? `${v} s` : fmt === 'fps' ? `${v} fps` : fmt === 'px' ? `${v} px` : String(v);
 
 // Bindet alle [data-bind]-Elemente in root an ein Objekt (objs[name])
@@ -143,7 +147,7 @@ export async function settingsPage(helpers, editId = null) {
     </div>
     <div id="stab"></div>
     <div class="savebar" id="savebar" hidden><span>Ungespeicherte Änderungen</span><span class="spacer"></span>
-      <button class="btn" id="sb-reset">Verwerfen</button><button class="btn primary" id="sb-save">Speichern & übernehmen</button></div>`;
+      <button class="btn" id="sb-reset">Verwerfen</button><button class="btn primary" id="sb-save">Speichern</button></div>`;
   const label = Object.fromEntries(tabs);
   const pick = (t) => {
     S.tab = t;
@@ -245,7 +249,7 @@ async function tabCameras(el) {
 
 function newCamera(name = '') {
   return { name, main: '', sub: null, detect: { stream: 'sub', width: null, height: null, fps: 5, enabled: true },
-    hwaccel: 'cuda', faces: true, record: true, record_mode: 'default', events_days: null, continuous_days: null,
+    hwaccel: 'cuda', faces: true, face_level: 3, record: true, record_mode: 'default', events_days: null, continuous_days: null,
     live_transcode: 'auto', objects: null, zones: {}, lines: {}, require_zone: false, plates: false, masks: [], privacy: [], tamper: true, sounds: [],
     doorbell: false, ptz: newPtz(), motion: { threshold: 25, min_area: 0.002 } };
 }
@@ -289,6 +293,7 @@ export function openCameraEditor(id, preset = null) {
         ${row('GPU-Dekodierung (NVDEC)', `<button type="button" class="switch" id="c-hw"></button>`)}
         ${row('Objekte', `${toggle('use', 'og')} <span class="muted">globale Auswahl verwenden</span><div id="c-objs"></div>`)}
         ${row('Gesichtserkennung', toggle('faces', 'cam'))}
+        ${row('Gesichter-Empfindlichkeit', `${seg('face_level', FACE_LEVELS, 'cam')}<div class="muted fl-hint" style="margin-top:6px"></div>`, '1 = streng · 5 = empfindlich')}
         ${row('Kennzeichenerkennung', toggle('plates', 'cam'), 'liest Nummernschilder von Fahrzeugen – nutzt dafür den Hauptstream; bekannte Kennzeichen unter „Alarm & Kennzeichen“')}
         ${row('Bewegungsempfindlichkeit', range('motion.threshold', 5, 80, 1, 'v', 'cam'), 'kleiner = empfindlicher')}
         ${row('Mindestgröße Bewegung', range('motion.min_area', 0.0005, 0.02, 0.0005, 'pct1', 'cam'), 'Anteil des Bildes')}
@@ -403,7 +408,11 @@ export function openCameraEditor(id, preset = null) {
     } catch (e) { out.innerHTML = `<span class="bad">✕ ${H.esc(e.message)}</span>`; }
   };
   ptzVis(); ringInfo(); ptzObjs(); fillHome();
+  if (cam.face_level == null) cam.face_level = 3;
+  const flHint = () => { const h = H.$('.fl-hint', card); if (h) h.textContent = `Stufe ${cam.face_level}: ${FACE_LEVEL_HINT[cam.face_level] || ''}`; };
+  flHint();
   bind(card, { cam, tpl: st.tpl, res: st.res, og }, (p) => {
+    if (p === 'face_level') { cam.face_level = Number(cam.face_level); flHint(); }
     if (p === 'ptz.enabled') ptzVis();
     if (p === 'doorbell' || p === 'name') ringInfo();
     if (p === 'auto') { if (st.res.auto) { cam.detect.width = null; cam.detect.height = null; } else { cam.detect.width ||= 1280; cam.detect.height ||= 720; bind(H.$('#c-wh', card), { cam }, () => {}); } }
@@ -883,11 +892,14 @@ async function firebaseCard(box) {
 // ---------------------------------------------------------------- Gesichter
 function tabFaces(el) {
   el.innerHTML = `
+    <div class="card form"><h3>Empfindlichkeit je Kamera</h3>
+      <p class="muted" style="margin-top:0">1 = sehr streng (nur große, scharfe, frontale Gesichter) · 3 = normal · 5 = sehr empfindlich (auch kleine, seitliche Gesichter – mehr Fehlzuordnungen möglich)</p>
+      ${Object.entries(S.cfg.cameras).filter(([, c]) => c.faces).map(([cid, c]) => row(H.esc(c.name), seg(`cameras.${cid}.face_level`, FACE_LEVELS))).join('')
+        || '<p class="muted">Bei keiner Kamera ist die Gesichtserkennung eingeschaltet.</p>'}
+    </div>
     <div class="card form"><h3>Gesichtserkennung</h3>
       ${row('Aktiv', toggle('faces.enabled'), S.meta.models.faces ? '' : 'Modelle fehlen im Image')}
       ${row('Erkennungs-Schwelle', range('faces.recognition_threshold', 0.3, 0.7, 0.01, 'v'), 'höher = strenger, weniger Verwechslungen, öfter „unbekannt“')}
-      ${row('Minimale Gesichtsgröße', range('faces.min_face_size', 20, 120, 2, 'px'), 'kleinere Gesichter werden ignoriert')}
-      ${row('Mindest-Bildqualität', range('faces.min_quality', 0.1, 0.8, 0.05, 'pct'), 'unscharfe/seitliche Gesichter verwerfen')}
     </div>
     <div class="card form"><h3>Lernen</h3>
       ${row('Automatisch dazulernen', toggle('faces.auto_learn'), 'sichere Treffer aus neuem Blickwinkel werden als Referenz gespeichert')}
@@ -896,7 +908,11 @@ function tabFaces(el) {
       ${row('Gruppierung Unbekannter', range('faces.unknown_cluster_threshold', 0.3, 0.7, 0.01, 'v'), 'höher = feinere Gruppen')}
     </div>
     <div class="card form"><h3>Auswertung je Kamera</h3><div id="fc-stats" class="muted">lädt …</div></div>`;
-  bind(el, { cfg: S.cfg }, onChange);
+  bind(el, { cfg: S.cfg }, (p, v) => {
+    const m = /^cameras\.(.+)\.face_level$/.exec(p);
+    if (m) S.cfg.cameras[m[1]].face_level = Number(v);
+    onChange(p, v);
+  });
   faceStats(H.$('#fc-stats', el));
 }
 
@@ -911,10 +927,11 @@ async function faceStats(box) {
     const chk = c.checked || 0, use = c.usable || 0, small = (c.face_small || 0) + (c.person_small || 0);
     const tips = [];
     if (small > use && c.stream === 'sub') tips.push('Gesichter meist zu klein: bei dieser Kamera unter <b>Kameras → Erkennungs-Stream</b> auf „Hauptstream“ stellen.');
-    else if (small > use) tips.push('Gesichter meist zu klein: „Minimale Gesichtsgröße“ etwas senken oder Kamera näher/enger ausrichten.');
-    if ((c.low_quality || 0) > use) tips.push('Viele unscharfe/seitliche Gesichter: „Mindest-Bildqualität“ etwas senken (z. B. 20 %).');
+    else if (small > use && (c.level || 3) < 5) tips.push(`Gesichter meist zu klein: Empfindlichkeit oben auf Stufe ${(c.level || 3) + 1} stellen.`);
+    else if (small > use) tips.push('Gesichter meist zu klein – auch auf Stufe 5. Kamera näher am Eingang oder enger ausrichten.');
+    if ((c.low_quality || 0) > use && (c.level || 3) < 5) tips.push(`Viele unscharfe/seitliche Gesichter: Empfindlichkeit auf Stufe ${(c.level || 3) + 1} stellen.`);
     if ((c.no_face || 0) > chk * 0.8 && chk > 20) tips.push('Meist kein Gesicht im Bild (Personen von hinten/zu weit weg) – Kamera möglichst auf den Eingang richten, wo man frontal hineinschaut.');
-    return `<div class="fs-cam"><div class="fs-h"><b>${H.esc(c.name)}</b><span class="muted">${c.res || ''}${c.stream === 'sub' ? ' · Substream' : ' · Hauptstream'}</span></div>
+    return `<div class="fs-cam"><div class="fs-h"><b>${H.esc(c.name)}</b><span class="muted">${c.res || ''}${c.stream === 'sub' ? ' · Substream' : ' · Hauptstream'} · Stufe ${c.level || 3}</span></div>
       <div class="fs-row"><span>Personen zu klein</span><b>${c.person_small || 0}</b></div>
       <div class="fs-row"><span>Bilder geprüft</span><b>${chk}</b></div>
       <div class="fs-row"><span>· kein Gesicht gefunden</span><b>${c.no_face || 0}</b></div>
