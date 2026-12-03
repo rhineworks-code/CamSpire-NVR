@@ -1,4 +1,6 @@
 import { accountTab, initAccount, usersTab } from './account.js';
+import { tabTraining as trainingTab } from './training.js';
+import { LANGS, currentLang, setLang } from './i18n.js';
 // CamSpire NVR – Einstellungen (Kameras, Erkennung, Gesichter, Aufnahme, Home Assistant, Zugang)
 let H; // Helfer aus app.js: { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig }
 
@@ -112,6 +114,9 @@ function updateBar() {
 // ---------------------------------------------------------------- Seite
 const TAB_SHORT = { alarm: 'Alarm & Kennz.', record: 'Aufnahme', ha: 'Home Assistant', account: 'Mein Konto' };
 const TAB_ICON = {
+  system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+  training: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h6v6H7zM16 16l3 3"/>',
   cameras: '<path d="M3 7h12v10H3zM15 10l6-3v10l-6-3"/>',
   detect: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
   faces: '<circle cx="12" cy="9" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
@@ -130,16 +135,15 @@ export async function settingsPage(helpers, editId = null) {
   const canCfg = me.is_admin || me.perms.includes('settings');
   const tabs = [];
   if (canCfg) tabs.push(['cameras', 'Kameras'], ['detect', 'Erkennung'], ['faces', 'Gesichter'], ['alarm', 'Alarm & Kennzeichen'], ['record', 'Aufnahme & Speicher'], ['ha', 'Home Assistant'], ['access', 'Netzwerk']);
-  if (me.is_admin) tabs.push(['users', 'Benutzer']);
-  tabs.push(['account', 'Mein Konto']);
+  if (me.is_admin) tabs.push(['users', 'Benutzer'], ['training', 'Trainingsdaten'], ['system', 'System']);
+  tabs.push(['look', 'Darstellung'], ['account', 'Mein Konto']);
   if (canCfg) await load();
   if (H.state?.settingsTab) { S.tab = H.state.settingsTab; H.state.settingsTab = null; }   // Sprung von anderer Seite
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   if (canCfg && S.meta.first_run && !Object.keys(S.cfg.cameras).length) S.tab = 'cameras';
   H.main.innerHTML = `
     <div class="page-head"><h1>${canCfg ? 'Einstellungen' : 'Mein Konto'}</h1><span class="spacer"></span>
-      ${canCfg ? `<a class="btn small" href="/api/settings/export" title="Einstellungen exportieren"><svg viewBox="0 0 24 24" class="ico"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="hide-sm">Exportieren</span></a>
-      <label class="btn small" title="Einstellungen importieren"><svg viewBox="0 0 24 24" class="ico"><path d="M12 20V9M7 14l5-5 5 5M5 4h14"/></svg><span class="hide-sm">Importieren</span><input type="file" accept=".yml,.yaml" hidden id="imp"></label>` : ''}</div>
+</div>
     <div class="tabs wide" id="stabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="stab-pick" id="spick">
       <button class="stab-cur" id="spick-btn" aria-haspopup="true"><span id="spick-cur"></span><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -192,7 +196,7 @@ export async function settingsPage(helpers, editId = null) {
 function renderTab() {
   const el = H.$('#stab');
   const r = { cameras: tabCameras, detect: tabDetect, faces: tabFaces, alarm: tabAlarm, record: tabRecord, ha: tabHA, access: tabAccess,
-    users: usersTab, account: accountTab }[S.tab];
+    users: usersTab, account: accountTab, system: tabSystem, look: tabLook, training: tabTraining }[S.tab];
   H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
   const tab = S.tab;
   Promise.resolve(r(el)).then(() => { if (S.tab === tab) foldCards(el, tab); });
@@ -1084,4 +1088,138 @@ function tabAccess(el) {
   const set = () => { S.cfg.webrtc.candidates = inp.value.split(',').map((x) => x.trim()).filter(Boolean); onChange(); };
   inp.oninput = set;
   H.$('#a-own', el).onclick = () => { const ip = `${location.hostname}:8555`; if (!inp.value.includes(ip)) inp.value = inp.value ? `${inp.value}, ${ip}` : ip; set(); };
+}
+
+
+// ---------------------------------------------------------------- System (nur Admin)
+let logTimer = null;
+function tabSystem(el) {
+  clearInterval(logTimer);
+  el.innerHTML = `
+    <div class="card form"><h3>Wartung</h3>
+      ${row('Kameras neu laden', '<button class="btn" id="sy-reload">Neu laden</button>', 'alle Kamera-Verbindungen und go2rtc neu aufbauen – hilft bei hängendem Bild')}
+      ${row('CamSpire neu starten', '<button class="btn" id="sy-restart">Neu starten</button>', 'startet den Dienst neu, dauert etwa 20–40 Sekunden')}
+    </div>
+    <div class="card form"><h3>Sicherung</h3>
+      ${row('Komplett-Sicherung', '<a class="btn" href="/api/system/backup" download>⬇ Sicherung herunterladen</a>', 'Einstellungen, Kameras, Zonen, Benutzer, Gesichter, Kennzeichen und Ereignis-Liste (ohne Videos)')}
+      ${row('Sicherung einspielen', '<label class="btn">⬆ Datei wählen<input type="file" accept=".zip" id="sy-restore" hidden></label>', 'ersetzt alle Einstellungen und Daten, danach Neustart')}
+      ${row('Nur Einstellungen', '<a class="btn small" href="/api/settings/export">⬇ Export (YAML)</a> <label class="btn small">⬆ Import<input type="file" accept=".yml,.yaml" id="sy-import" hidden></label>', 'Konfigurationsdatei allein')}
+    </div>
+    <div class="card form"><h3>Protokoll</h3>
+      <div class="log-bar">
+        <select id="lg-level"><option value="">Alle</option><option value="INFO">Info+</option><option value="WARNING" selected>Warnungen+</option><option value="ERROR">Fehler</option></select>
+        <input type="search" id="lg-q" placeholder="Suchen …">
+        <button class="btn small" id="lg-pause">Pause</button>
+        <a class="btn small" href="/api/system/logs/download">⬇</a>
+      </div>
+      <div class="log-view" id="lg-view"></div>
+    </div>
+    <div class="card form danger-zone"><h3>Werkseinstellungen</h3>
+      <p class="muted" style="margin-top:0">Löscht alle Einstellungen, Kameras, Benutzer, Gesichter und die Ereignis-Liste. Danach startet CamSpire wie neu installiert. Vorher am besten eine Sicherung herunterladen.</p>
+      ${row('Aufnahmen behalten', '<button type="button" class="switch on" id="rs-keep"></button>', 'Videos, Snapshots und Clips bleiben auf der Platte')}
+      ${row('Bestätigung', '<input type="text" id="rs-confirm" placeholder="ZURÜCKSETZEN eintippen" autocomplete="off">')}
+      <button class="btn danger" id="rs-go" disabled>Auf Werkseinstellungen zurücksetzen</button>
+    </div>`;
+  const waitBack = async () => {
+    H.toast('CamSpire startet neu …');
+    await new Promise((r) => setTimeout(r, 4000));
+    for (let i = 0; i < 60; i++) {
+      try { await fetch('/api/status', { cache: 'no-store' }); location.reload(); return; } catch { await new Promise((r) => setTimeout(r, 2000)); }
+    }
+  };
+  H.$('#sy-reload', el).onclick = async (e) => {
+    e.target.disabled = true;
+    try { const r = await H.api('/api/system/reload-cameras', { method: 'POST' }); H.toast(`Neu geladen: ${r.cameras.join(', ')}`); }
+    catch (x) { H.toast(H.esc(x.message)); }
+    e.target.disabled = false;
+  };
+  H.$('#sy-restart', el).onclick = async () => {
+    if (!confirm('CamSpire jetzt neu starten? Aufnahmen und Erkennung pausieren kurz.')) return;
+    await H.api('/api/system/restart', { method: 'POST' }); waitBack();
+  };
+  H.$('#sy-restore', el).onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    if (!confirm(`„${f.name}“ einspielen? Alle aktuellen Einstellungen und Daten werden ersetzt.`)) { e.target.value = ''; return; }
+    const fd = new FormData(); fd.append('file', f);
+    try { const r = await H.api('/api/system/restore', { method: 'POST', body: fd }); H.toast(`Eingespielt: ${r.restored.join(', ')}`); waitBack(); }
+    catch (x) { H.toast(H.esc(x.message)); }
+  };
+  H.$('#sy-import', el).onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const fd = new FormData(); fd.append('file', f);
+    try { await H.api('/api/settings/import', { method: 'POST', body: fd }); H.toast('Einstellungen importiert'); await load(); await H.reloadConfig(); }
+    catch (x) { H.toast(H.esc(x.message)); }
+    e.target.value = '';
+  };
+  const keep = H.$('#rs-keep', el); keep.onclick = () => keep.classList.toggle('on');
+  const conf = H.$('#rs-confirm', el), go = H.$('#rs-go', el);
+  conf.oninput = () => { go.disabled = conf.value.trim().toUpperCase() !== 'ZURÜCKSETZEN'; };
+  go.onclick = async () => {
+    if (!confirm('Wirklich alles zurücksetzen? Das lässt sich nicht rückgängig machen.')) return;
+    try { await H.api('/api/system/factory-reset', { method: 'POST', json: { confirm: conf.value, keep_recordings: keep.classList.contains('on') } }); waitBack(); }
+    catch (x) { H.toast(H.esc(x.message)); }
+  };
+  // Protokoll: live nachladen
+  const view = H.$('#lg-view', el); let seq = 0, paused = false;
+  const fmt = (t) => new Date(t * 1000).toLocaleTimeString('de-DE');
+  const load_ = async (reset = false) => {
+    if (!view.isConnected) { clearInterval(logTimer); return; }
+    if (paused && !reset) return;
+    if (reset) { seq = 0; view.innerHTML = ''; }
+    const lv = H.$('#lg-level', el).value, q = H.$('#lg-q', el).value;
+    let r; try { r = await H.api(`/api/system/logs?after=${seq}&level=${lv}&q=${encodeURIComponent(q)}&limit=800`); } catch { return; }
+    const atBottom = view.scrollHeight - view.scrollTop - view.clientHeight < 40;
+    const frag = document.createDocumentFragment();
+    r.lines.forEach((l) => {
+      const d = document.createElement('div'); d.className = `lg ${l.level.toLowerCase()}`;
+      d.innerHTML = `<span class="t">${fmt(l.ts)}</span><span class="n">${H.esc(l.name)}</span><span class="m">${H.esc(l.msg)}</span>`;
+      frag.append(d);
+    });
+    view.append(frag);
+    while (view.childElementCount > 1500) view.firstChild.remove();
+    seq = r.seq;
+    if (!view.childElementCount) view.innerHTML = '<div class="muted">Keine Einträge.</div>';
+    if (atBottom || reset) view.scrollTop = view.scrollHeight;
+  };
+  H.$('#lg-level', el).onchange = () => load_(true);
+  let qt; H.$('#lg-q', el).oninput = () => { clearTimeout(qt); qt = setTimeout(() => load_(true), 300); };
+  H.$('#lg-pause', el).onclick = (e) => { paused = !paused; e.target.textContent = paused ? 'Weiter' : 'Pause'; e.target.classList.toggle('on', paused); };
+  load_(true); logTimer = setInterval(load_, 3000);
+}
+
+function tabTraining(el) { return trainingTab(el, H); }
+
+// ---------------------------------------------------------------- Darstellung (pro Gerät)
+const THEMES = [
+  ['default', 'CamSpire', ['#0a0e1a', '#111729', '#5eead4', '#6366f1']],
+  ['ice', 'Eisbonbon', ['#061120', '#0b1b2e', '#9be7ff', '#4fb6ff']],
+  ['ios', 'iOS (Glas)', ['#1b1840', 'rgba(255,255,255,.12)', '#0a84ff', '#5e5ce6']],
+  ['mac', 'macOS', ['#1c1c1e', '#262628', '#0a84ff', '#98989d']],
+  ['material', 'Google (Material)', ['#111318', '#1d2024', '#a8c7fa', '#004a77']],
+  ['matrix', 'Matrix', ['#000', '#020b03', '#00ff41', '#00b82e']],
+  ['contrast', 'Hoher Kontrast', ['#000', '#000', '#ffd400', '#fff']],
+];
+function currentTheme() { try { return localStorage.getItem('cs-theme') || 'default'; } catch { return 'default'; } }
+function applyTheme(t) {
+  try { localStorage.setItem('cs-theme', t); } catch {}
+  if (t === 'default') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#0a0e1a';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg.length <= 7 ? bg : '#0a0e1a');
+}
+function tabLook(el) {
+  const cur = currentTheme(), lang = currentLang();
+  el.innerHTML = `
+    <div class="card form"><h3>Design</h3>
+      <p class="muted" style="margin-top:0">Gilt für dieses Gerät.</p>
+      <div class="theme-grid">${THEMES.map(([k, n, c]) => `<button class="theme-opt ${k === cur ? 'on' : ''}" data-k="${k}">
+        <span class="sw" style="background:${c[0]}"><i style="background:${c[1]}"></i><b><span style="background:${c[2]}"></span><span style="background:${c[3]}"></span></b></span>
+        <span class="nm" data-no-i18n>${n}</span></button>`).join('')}</div>
+    </div>
+    <div class="card form"><h3>Sprache</h3>
+      ${row('Sprache der Oberfläche', `<select id="lk-lang" data-no-i18n>${LANGS.map(([k, n]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+    </div>`;
+  H.$$('.theme-opt', el).forEach((b) => (b.onclick = () => {
+    applyTheme(b.dataset.k); H.$$('.theme-opt', el).forEach((x) => x.classList.toggle('on', x === b));
+  }));
+  H.$('#lk-lang', el).onchange = (e) => setLang(e.target.value);
 }

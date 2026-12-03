@@ -425,6 +425,35 @@ Stellschrauben in `faces:` – `recognition_threshold` höher = weniger Verwechs
 > Hinweis: Wenn Kameras öffentlichen Raum oder Nachbargrundstücke erfassen, ist Gesichtserkennung dort rechtlich
 > heikel (DSGVO). Mit `faces: false` pro Kamera und Masken lässt sich das gezielt ausschließen.
 
+## Trainingsdaten
+
+*Einstellungen → Trainingsdaten* (nur Admin): Bilder deiner Kameras sammeln und alle Objekte darauf richtig
+einrahmen – als Grundlage, um das Erkennungsmodell gezielt auf deine Kameras nachzutrainieren.
+
+- **Bilder hinzufügen:** im Ereignis-Fenster „＋ Zum Training“ oder oben „+ Aktuelles Kamerabild“. Die Erkennung
+  schlägt Rahmen vor (gestrichelt) – prüfen, korrigieren, Fehlendes ergänzen.
+- **Fehlalarm:** Rahmen auf etwas, das fälschlich erkannt wurde (Türknauf, Schatten) – lehrt das Modell, dass dort nichts ist.
+- **Schwierig:** kaum erkennbare Objekte markieren.
+- **Bestätigen:** nur bestätigte Bilder kommen in den Export. Bilder ohne Rahmen sind ausdrücklich erwünscht (Hintergrund).
+- **Tastenkürzel:** `W` neuer Rahmen · `Entf` löschen · `Tab` nächster Rahmen · `S`/`Shift+S` Bezeichnung ·
+  `D` schwierig · `X` Fehlalarm · Pfeile verschieben, `Shift`+Pfeile Größe · `F` nur gewählten Rahmen ·
+  `Leertaste` bestätigen & weiter · `Esc` Auswahl aufheben.
+- **Export:** „⬇ Datensatz (YOLO)“ – Bilder, Rahmen und `data.yaml`, direkt nutzbar zum Nachtrainieren.
+
+## System, Sicherung & Darstellung
+
+*Einstellungen → System* (nur Admin):
+
+- **Kameras neu laden** – baut alle Kamera-Verbindungen neu auf (hilft bei hängendem Bild)
+- **CamSpire neu starten**
+- **Komplett-Sicherung** – Einstellungen, Kameras, Zonen, Benutzer, Gesichter, Kennzeichen und Ereignis-Liste
+  als eine ZIP-Datei (ohne Videos); **Sicherung einspielen** stellt alles wieder her
+- **Protokoll** – live, filterbar nach Stufe und Suchbegriff, als Datei herunterladbar
+- **Werkseinstellungen** – alles zurücksetzen (Aufnahmen wahlweise behalten), Bestätigung per Eingabe
+
+*Einstellungen → Darstellung* (pro Gerät): **Design** – CamSpire, Eisbonbon, iOS (Glas), macOS,
+Google (Material), Matrix, Hoher Kontrast – und **Sprache** (Deutsch, English).
+
 ## Home Assistant
 
 ### Home-Assistant-Integration (HACS)

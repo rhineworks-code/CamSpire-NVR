@@ -33,10 +33,17 @@ class Context:
         self.started = time.time()
         self.paths = Paths()
         self.paths.ensure()
+        from .system import apply_pending_reset, apply_pending_restore
+        apply_pending_reset(self.paths.media)      # Werkseinstellungen / Sicherung vor dem Öffnen der DB übernehmen
+        apply_pending_restore(self.paths.media)
+        self.paths.ensure()
+        self.version = __version__
         self.cfg = load_config(self.paths.config)
         self.db = Database(self.paths.db)
         from .auth import Auth
         self.auth = Auth(self.db)
+        from .training import Training
+        self.training = Training(self)
         self._migrate_basic_auth()
         self.push = None
         self.hub = Hub()
@@ -457,6 +464,19 @@ class Context:
             self.hub.publish({"type": "config", "changed": changed})
             return {"changed": changed}
 
+    def reload_cameras(self) -> list[str]:
+        """Alle Kameras und go2rtc neu verbinden (z. B. nach Kamera-Neustart oder hängendem Bild)."""
+        with self._apply_lock:
+            self.go2rtc.restart(self.cfg)
+            names = []
+            for cid, cam in self.cfg.cameras.items():
+                self._drop_camera(cid)
+                self._make_camera(cid, cam)
+                names.append(cam.name)
+            log.info("Kameras neu geladen: %s", ", ".join(names))
+            self.hub.publish({"type": "config", "changed": ["Kameras neu geladen"]})
+            return names
+
     # ------------------------------------------------------------------ Laufzeit
     def set_detect(self, cid: str, on: bool) -> None:
         w = self.workers.get(cid)
@@ -505,6 +525,8 @@ class Context:
 def main() -> None:
     logging.basicConfig(level=os.environ.get("LOG_LEVEL", "INFO"),
                         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s", datefmt="%H:%M:%S")
+    from .system import install_log_buffer
+    install_log_buffer()
     ctx = Context()
     ctx.build()
     ctx.start()
