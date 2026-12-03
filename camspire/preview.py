@@ -110,7 +110,7 @@ class PreviewStore:
         shutil.rmtree(hd, ignore_errors=True)
 
     def _prune(self) -> None:
-        g = self.ctx.cfg.record
+        g = self.ctx.cfg.record.retention
         for camdir in [p for p in self.root.iterdir() if p.is_dir()]:
             cam = self.ctx.cfg.cameras.get(camdir.name)
             days = max((cam.events_days if cam and cam.events_days else 0) or g.events_days,
