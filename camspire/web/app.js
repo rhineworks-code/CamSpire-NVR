@@ -291,17 +291,173 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
 const pages = {};
 let cleanup = null;
 
+// ---------- Live: Raster-Vorlagen und eigenes Raster (pro Gerät gespeichert)
+const LAYOUTS = [
+  ['auto', 'Automatisch', null],
+  ['1x1', '1', { c: 1, r: 1 }], ['2x1', '2 nebeneinander', { c: 2, r: 1 }], ['2x2', '2 × 2', { c: 2, r: 2 }],
+  ['3x2', '3 × 2', { c: 3, r: 2 }], ['3x3', '3 × 3', { c: 3, r: 3 }], ['4x3', '4 × 3', { c: 4, r: 3 }], ['4x4', '4 × 4', { c: 4, r: 4 }],
+  ['1+2', '1 groß + 2', { c: 3, r: 2, big: [2, 2] }], ['1+3', '1 groß + 3', { c: 4, r: 3, big: [3, 3] }],
+  ['1+5', '1 groß + 5', { c: 3, r: 3, big: [2, 2] }], ['1+7', '1 groß + 7', { c: 4, r: 4, big: [3, 3] }],
+  ['2+4', '2 groß + 4', { c: 4, r: 3, big: [2, 2], big2: true }],
+  ['custom', 'Eigenes Raster', null],
+];
+const LV_KEY = 'cs-live-layout';
+function liveCfg() {
+  let v = {};
+  try { v = JSON.parse(localStorage.getItem(LV_KEY) || '{}'); } catch {}
+  return { layout: 'auto', cols: 3, rows: 2, bigW: 1, bigH: 1, fill: false, order: [], hidden: [], ...v };
+}
+function saveLiveCfg(c) { try { localStorage.setItem(LV_KEY, JSON.stringify(c)); } catch {} }
+function layoutSpec(cfg) {
+  if (cfg.layout === 'custom') return { c: cfg.cols, r: cfg.rows, big: cfg.bigW > 1 || cfg.bigH > 1 ? [Math.min(cfg.bigW, cfg.cols), Math.min(cfg.bigH, cfg.rows)] : null };
+  return LAYOUTS.find(([k]) => k === cfg.layout)?.[2] || null;
+}
+// Kleine Vorschau-Grafik einer Vorlage
+function layoutIcon(spec) {
+  if (!spec) return '<svg viewBox="0 0 24 18" class="lv-ic"><rect x="1" y="1" width="22" height="16" rx="2"/><path d="M8 6h8M8 9h8M8 12h5" /></svg>';
+  const { c, r, big, big2 } = spec, W = 22 / c, Hh = 16 / r, cells = [];
+  const occ = Array.from({ length: r }, () => Array(c).fill(false));
+  const place = (w, h) => { for (let y = 0; y <= r - h; y++) for (let x = 0; x <= c - w; x++) {
+    let ok = true; for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) if (occ[yy][xx]) ok = false;
+    if (ok) { for (let yy = y; yy < y + h; yy++) for (let xx = x; xx < x + w; xx++) occ[yy][xx] = true; cells.push([x, y, w, h]); return true; } } return false; };
+  if (big) { place(big[0], big[1]); if (big2) place(big[0], big[1]); }
+  while (place(1, 1)) ;
+  return `<svg viewBox="0 0 24 18" class="lv-ic">${cells.map(([x, y, w, h]) => `<rect x="${1 + x * W + .4}" y="${1 + y * Hh + .4}" width="${w * W - .8}" height="${h * Hh - .8}" rx="1"/>`).join('')}</svg>`;
+}
+
 pages.live = async () => {
-  main.innerHTML = `<div class="page-head"><h1>Live</h1><span class="sub">${state.cams.length} Kameras</span></div><div class="grid-live"></div>`;
-  const grid = $('.grid-live');
-  if (!state.cams.length) grid.innerHTML = `<div class="empty">${ICON.empty}Noch keine Kamera eingerichtet.<div style="margin-top:14px"><a class="btn primary" href="#/settings">Kamera hinzufügen</a></div></div>`;
-  const tiles = state.cams.map((c) => { const t = camTile(c); grid.append(t); return t; });
+  const cfg = liveCfg();
+  main.innerHTML = `<div class="page-head"><h1>Live</h1><span class="sub" id="lv-sub"></span><span class="spacer"></span>
+      <div class="lv-menu-wrap"><button class="btn small" id="lv-btn" title="Raster wählen">${layoutIcon(layoutSpec(cfg))}<span class="hide-sm">Raster</span></button>
+      <div class="lv-menu" id="lv-menu" hidden></div></div></div>
+    <div class="grid-live" id="lv-grid"></div>`;
+  const grid = $('#lv-grid');
+  if (!state.cams.length) { grid.innerHTML = `<div class="empty">${ICON.empty}Noch keine Kamera eingerichtet.<div style="margin-top:14px"><a class="btn primary" href="#/settings">Kamera hinzufügen</a></div></div>`; $('#lv-btn').hidden = true; return; }
+  let tiles = [], arrange = false;
+  const ordered = () => {
+    const ids = state.cams.map((c) => c.id);
+    const o = cfg.order.filter((id) => ids.includes(id));
+    return [...o, ...ids.filter((id) => !o.includes(id))].map((id) => state.cams.find((c) => c.id === id));
+  };
+  const build = () => {
+    tiles.forEach((t) => t.destroy());
+    grid.innerHTML = '';
+    const cams = ordered().filter((c) => arrange || !cfg.hidden.includes(c.id));
+    tiles = cams.map((c, i) => {
+      const t = camTile(c); t.classList.toggle('lv-hidden', cfg.hidden.includes(c.id));
+      if (arrange) {
+        const bar = document.createElement('div'); bar.className = 'lv-arr';
+        bar.innerHTML = `<button data-a="left" title="nach vorn" ${i === 0 ? 'disabled' : ''}>◀</button>
+          <button data-a="hide" title="${cfg.hidden.includes(c.id) ? 'einblenden' : 'ausblenden'}">${cfg.hidden.includes(c.id) ? '👁 einblenden' : '✕ ausblenden'}</button>
+          <button data-a="right" title="nach hinten" ${i === cams.length - 1 ? 'disabled' : ''}>▶</button>`;
+        bar.onclick = (e) => {
+          const a = e.target.closest('button')?.dataset.a; if (!a) return;
+          e.stopPropagation();
+          const ids = ordered().map((x) => x.id), k = ids.indexOf(c.id);
+          if (a === 'left' && k > 0) [ids[k - 1], ids[k]] = [ids[k], ids[k - 1]];
+          if (a === 'right' && k < ids.length - 1) [ids[k + 1], ids[k]] = [ids[k], ids[k + 1]];
+          if (a === 'hide') cfg.hidden = cfg.hidden.includes(c.id) ? cfg.hidden.filter((x) => x !== c.id) : [...cfg.hidden, c.id];
+          cfg.order = ids; saveLiveCfg(cfg); build();
+        };
+        t.append(bar);
+      }
+      grid.append(t); return t;
+    });
+    const shown = state.cams.length - cfg.hidden.filter((id) => state.cams.some((c) => c.id === id)).length;
+    $('#lv-sub').textContent = shown === state.cams.length ? `${state.cams.length} Kameras` : `${shown} von ${state.cams.length} Kameras`;
+    fit();
+  };
+  // Größe: Raster auf die freie Fläche einpassen
+  const fit = () => {
+    if (!grid.isConnected) return;
+    const spec = layoutSpec(cfg), n = tiles.length, gap = 12;
+    const mobile = innerWidth <= 860;
+    const W = grid.clientWidth;
+    const navH = mobile ? ($('.nav')?.getBoundingClientRect().height || 70) : 0;
+    const padB = parseFloat(getComputedStyle(main).paddingBottom) || 0;
+    const H = Math.max(240, innerHeight - grid.getBoundingClientRect().top - (mobile ? Math.max(padB, navH + 16) : padB) - 2);
+    grid.classList.toggle('fill', cfg.fill);
+    tiles.forEach((t) => { t.style.gridColumn = ''; t.style.gridRow = ''; });
+    if (!spec) {
+      // Automatisch: Spalten/Reihen so wählen, dass die Bilder (16:9) am größten werden – das Raster füllt dabei
+      // immer die ganze Breite und Höhe; bei vielen Kameras wird gescrollt statt winzig zu werden.
+      let best = { a: 0, c: 1, r: n };
+      for (let c = 1; c <= Math.max(1, n); c++) {
+        const r = Math.ceil(n / c);
+        const cw = (W - gap * (c - 1)) / c, ch = (H - gap * (r - 1)) / r;
+        const iw = Math.min(cw, ch * 16 / 9);
+        if (iw > best.a + 1) best = { a: iw, c, r };
+      }
+      let { c, r } = best;
+      const minW = mobile ? W : 300;
+      if (best.a < minW) { c = Math.max(1, Math.floor((W + gap) / (minW + gap))); r = Math.ceil(n / c); }
+      const rowH = Math.max(mobile ? 0 : 170, (H - gap * (r - 1)) / r);
+      grid.className = `grid-live lv-fixed lv-auto${cfg.fill ? ' fill' : ''}`;
+      grid.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
+      grid.style.gridAutoRows = mobile ? '' : `${Math.floor(Math.min(rowH, ((W - gap * (c - 1)) / c) * 9 / 16 * 1.6))}px`;
+      if (mobile) grid.classList.remove('lv-fixed');
+      // letzte, unvollständige Reihe mittig
+      const rest = n % c;
+      if (rest && !mobile) {
+        const off = c - rest;
+        tiles.slice(n - rest).forEach((t, i) => { if (off % 2 === 0) t.style.gridColumn = `${off / 2 + 1 + i}`; });
+      }
+      return;
+    }
+    let { c, r } = spec;
+    if (mobile && c > 2) { c = 2; }                      // Handy: höchstens 2 Spalten
+    const rows = Math.max(r, Math.ceil(n / c));
+    const rowH = Math.max(mobile ? 120 : 150, (H - gap * (r - 1)) / r);
+    grid.className = `grid-live lv-fixed${cfg.fill ? ' fill' : ''}`;
+    grid.style.gridTemplateColumns = `repeat(${c}, minmax(0, 1fr))`;
+    grid.style.gridAutoRows = `${Math.floor(rowH)}px`;
+    if (spec.big && !mobile) {
+      const [bw, bh] = spec.big;
+      const span = (t) => { t.style.gridColumn = `span ${Math.min(bw, c)}`; t.style.gridRow = `span ${Math.min(bh, rows)}`; };
+      if (tiles[0]) span(tiles[0]);
+      if (spec.big2 && tiles[1]) span(tiles[1]);
+    }
+  };
+  // Menü
+  const menu = $('#lv-menu');
+  const renderMenu = () => {
+    const spec = layoutSpec(cfg);
+    menu.innerHTML = `<div class="lv-grid">${LAYOUTS.filter(([k]) => k !== 'custom').map(([k, n, sp]) => `<button class="lv-opt ${cfg.layout === k ? 'on' : ''}" data-k="${k}" title="${n}">${layoutIcon(sp)}<span>${n}</span></button>`).join('')}</div>
+      <div class="lv-sec"><button class="lv-opt wide ${cfg.layout === 'custom' ? 'on' : ''}" data-k="custom">${layoutIcon(layoutSpec({ ...cfg, layout: 'custom' }))}<span>Eigenes Raster</span></button>
+        <div class="lv-custom" ${cfg.layout === 'custom' ? '' : 'hidden'}>
+          ${[['cols', 'Spalten', 1, 6], ['rows', 'Reihen', 1, 6], ['bigW', 'Große Kachel – Breite', 1, 6], ['bigH', 'Große Kachel – Höhe', 1, 6]].map(([k, l, lo, hi]) => `
+            <div class="lv-step"><span>${l}</span><button data-s="${k}" data-d="-1" ${cfg[k] <= lo ? 'disabled' : ''}>−</button><b>${cfg[k]}</b><button data-s="${k}" data-d="1" ${cfg[k] >= hi ? 'disabled' : ''}>+</button></div>`).join('')}
+        </div></div>
+      <div class="lv-sec">
+        <label class="lv-row"><span>Bild füllt die Kachel</span><button type="button" class="switch ${cfg.fill ? 'on' : ''}" id="lv-fill"></button></label>
+        <button class="btn small" id="lv-arrange">${arrange ? '✓ Fertig' : '⇄ Kameras anordnen / ausblenden'}</button>
+        ${cfg.hidden.length || cfg.order.length ? '<button class="btn small" id="lv-reset">Reihenfolge zurücksetzen</button>' : ''}
+      </div>`;
+    void spec;
+  };
+  menu.onclick = (e) => {
+    e.stopPropagation();
+    const o = e.target.closest('.lv-opt'), st = e.target.closest('[data-s]');
+    if (o) { cfg.layout = o.dataset.k; }
+    else if (st) { const k = st.dataset.s; cfg[k] = Math.max(1, Math.min(6, cfg[k] + Number(st.dataset.d))); }
+    else if (e.target.closest('#lv-fill')) cfg.fill = !cfg.fill;
+    else if (e.target.closest('#lv-arrange')) { arrange = !arrange; menu.hidden = true; build(); renderMenu(); return; }
+    else if (e.target.closest('#lv-reset')) { cfg.order = []; cfg.hidden = []; build(); }
+    else return;
+    saveLiveCfg(cfg); renderMenu(); $('#lv-btn').innerHTML = `${layoutIcon(layoutSpec(cfg))}<span class="hide-sm">Raster</span>`; fit();
+  };
+  $('#lv-btn').onclick = (e) => { e.stopPropagation(); renderMenu(); menu.hidden = !menu.hidden; };
+  const close = () => { menu.hidden = true; };
+  document.addEventListener('click', close);
+  addEventListener('resize', fit);
+  const ro = new ResizeObserver(() => fit()); ro.observe(main);
+  build();
   const fn = (m) => {
     if (m.type === 'counts') tiles.find((t) => t.dataset.cam === m.camera)?.updateCounts(m.counts);
     if (m.type === 'stats') tiles.forEach((t) => t.updateStatus(m.stats.cameras[t.dataset.cam]));
   };
   listeners.add(fn);
-  return () => { listeners.delete(fn); tiles.forEach((t) => t.destroy()); };
+  return () => { listeners.delete(fn); tiles.forEach((t) => t.destroy()); document.removeEventListener('click', close); removeEventListener('resize', fit); ro.disconnect(); };
 };
 
 let chimeCtx = null;

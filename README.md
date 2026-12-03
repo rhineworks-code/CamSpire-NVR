@@ -425,6 +425,18 @@ Stellschrauben in `faces:` – `recognition_threshold` höher = weniger Verwechs
 > Hinweis: Wenn Kameras öffentlichen Raum oder Nachbargrundstücke erfassen, ist Gesichtserkennung dort rechtlich
 > heikel (DSGVO). Mit `faces: false` pro Kamera und Masken lässt sich das gezielt ausschließen.
 
+## Live-Ansicht: Raster
+
+Oben rechts auf der Live-Seite **„Raster“** (gilt pro Gerät):
+
+- **Automatisch** – wählt Spalten und Reihen so, dass die Bilder am größten werden und die ganze Fläche genutzt wird
+- **Vorlagen** – 1, 2 nebeneinander, 2×2, 3×2, 3×3, 4×3, 4×4, 1 groß + 2/3/5/7, 2 groß + 4
+- **Eigenes Raster** – Spalten und Reihen (je 1–6) und Größe der großen Kachel frei wählen
+- **Bild füllt die Kachel** – schneidet den Rand ab statt schwarzer Balken
+- **Kameras anordnen / ausblenden** – Reihenfolge mit ◀ ▶ ändern, einzelne Kameras ausblenden
+
+Die erste Kamera in der Reihenfolge bekommt bei den „groß“-Vorlagen die große Kachel.
+
 ## Trainingsdaten
 
 *Einstellungen → Trainingsdaten* (nur Admin): Bilder deiner Kameras sammeln und alle Objekte darauf richtig
