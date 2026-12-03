@@ -892,10 +892,10 @@ async function firebaseCard(box) {
 // ---------------------------------------------------------------- Gesichter
 function tabFaces(el) {
   el.innerHTML = `
-    <div class="card form"><h3>Empfindlichkeit je Kamera</h3>
+    <div class="card form"><h3>Gesichtserkennung je Kamera</h3>
       <p class="muted" style="margin-top:0">1 = sehr streng (nur große, scharfe, frontale Gesichter) · 3 = normal · 5 = sehr empfindlich (auch kleine, seitliche Gesichter – mehr Fehlzuordnungen möglich)</p>
-      ${Object.entries(S.cfg.cameras).filter(([, c]) => c.faces).map(([cid, c]) => row(H.esc(c.name), seg(`cameras.${cid}.face_level`, FACE_LEVELS))).join('')
-        || '<p class="muted">Bei keiner Kamera ist die Gesichtserkennung eingeschaltet.</p>'}
+      ${Object.entries(S.cfg.cameras).map(([cid, c]) => row(`${H.esc(c.name)}<small class="fl-state">${c.faces ? '' : 'Gesichtserkennung aus'}</small>`,
+        `<div class="fl-cam${c.faces ? '' : ' off'}" data-cid="${cid}">${toggle(`cameras.${cid}.faces`)}${seg(`cameras.${cid}.face_level`, FACE_LEVELS)}</div>`)).join('') || '<p class="muted">Noch keine Kamera eingerichtet.</p>'}
     </div>
     <div class="card form"><h3>Gesichtserkennung</h3>
       ${row('Aktiv', toggle('faces.enabled'), S.meta.models.faces ? '' : 'Modelle fehlen im Image')}
@@ -911,6 +911,13 @@ function tabFaces(el) {
   bind(el, { cfg: S.cfg }, (p, v) => {
     const m = /^cameras\.(.+)\.face_level$/.exec(p);
     if (m) S.cfg.cameras[m[1]].face_level = Number(v);
+    const f = /^cameras\.(.+)\.faces$/.exec(p);
+    if (f) {
+      const box = el.querySelector(`.fl-cam[data-cid="${f[1]}"]`);
+      box?.classList.toggle('off', !v);
+      const st = box?.closest('.f-row')?.querySelector('.fl-state');
+      if (st) st.textContent = v ? '' : 'Gesichtserkennung aus';
+    }
     onChange(p, v);
   });
   faceStats(H.$('#fc-stats', el));
