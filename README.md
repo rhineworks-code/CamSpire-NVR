@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/logo.png" alt="CamSpire NVR" width="560"></p>
+
 # CamSpire NVR
 
 Selbst gehosteter Netzwerk-Videorekorder in **einem** Docker-Container – mit KI-Erkennung auf der NVIDIA-GPU,

@@ -50,7 +50,7 @@ export function renderAuthScreen(status) {
   const root = document.createElement('div'); root.className = 'auth';
   root.innerHTML = `
     <form class="auth-card" autocomplete="on">
-      <div class="auth-brand"><img src="/static/icon.svg" alt=""><div><b>CamSpire</b><span>NVR</span></div></div>
+      <div class="auth-brand"><img src="/static/icon.svg" alt="CamSpire"><div><span class="wm" data-no-i18n><b class="wm-c">C</b><b>am</b><b class="wm-s">S</b><i>pire</i></span><span class="wm-nvr">NVR</span></div></div>
       <h1>${setup ? 'Willkommen!' : 'Anmelden'}</h1>
       <p class="muted">${setup ? 'Lege das erste Konto an – es wird Administrator.' : 'Melde dich an, um deine Kameras zu sehen.'}</p>
       ${pk ? `<button type="button" class="btn primary wide" id="a-pk"><svg viewBox="0 0 24 24"><path d="M12 11c0 3-1 6-3 8M8 7.5A5 5 0 0 1 17 10c0 2-.3 4-1 6M5 10a7 7 0 0 1 2-5M19.5 13c-.2 2-.6 4-1.3 5.5M12 3a7 7 0 0 1 7 7"/></svg> Mit Fingerabdruck / Face ID</button>

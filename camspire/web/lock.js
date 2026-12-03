@@ -80,7 +80,7 @@ export function lock() {
   const el = document.createElement('div');
   el.id = 'lock';
   el.innerHTML = `<div class="lock-box">
-      <img src="/static/icon.svg" alt="" class="lock-logo">
+      <img src="/static/icon.svg" alt="CamSpire" class="lock-logo">
       <h2>CamSpire gesperrt</h2>
       <p class="lock-msg" id="lk-msg">${c.method === 'pattern' && c.pattern ? 'Muster zeichnen' : 'PIN eingeben'}</p>
       <div id="lk-input"></div>
