@@ -44,6 +44,16 @@ class Hub:
                 q.put_nowait(msg)
 
 
+class TrainSave(BaseModel):
+    boxes: list[dict]
+    verified: bool = True
+
+
+class ResetBody(BaseModel):
+    confirm: str
+    keep_recordings: bool = True
+
+
 class FaceAssign(BaseModel):
     person_id: int | None = None
     name: str | None = None
@@ -109,9 +119,9 @@ def create_app(ctx) -> FastAPI:
         m = R_CAM.match(path)
         if m:
             cam = m.group(1)
-        if path.startswith(("/api/users", "/api/update")):
+        if path.startswith(("/api/users", "/api/update", "/api/system/")):
             return None, None, True
-        if path.startswith(("/api/settings", "/api/storage", "/api/archive", "/api/ptz/test", "/api/genai")):
+        if path.startswith(("/api/settings", "/api/storage", "/api/archive", "/api/ptz/test", "/api/genai", "/api/training")):
             return ["settings"], None, False
         if path.startswith("/api/summaries"):
             return ["events"], None, False
@@ -1086,6 +1096,104 @@ def create_app(ctx) -> FastAPI:
             raise HTTPException(422, _validation_msg(e))
         result = await asyncio.to_thread(ctx.apply_config, new)
         return {"ok": True, **result}
+
+    # ------------------------------------------------------------------ Trainingsdaten
+    @app.get("/api/training")
+    def training_list(camera: str | None = None, state: str = "all"):
+        tr = ctx.training
+        return {"images": tr.list(camera, state), "stats": tr.stats(), "labels": tr.labels()}
+
+    @app.post("/api/training/from-event/{eid}")
+    async def training_from_event(eid: str):
+        try:
+            return await asyncio.to_thread(ctx.training.add_from_event, eid)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.post("/api/training/from-camera/{cid}")
+    async def training_from_camera(cid: str):
+        try:
+            return await asyncio.to_thread(ctx.training.add_from_camera, cid)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.get("/api/training/images/{tid}.jpg")
+    def training_image(tid: str):
+        p = ctx.training.file(tid)
+        if not p:
+            raise HTTPException(404)
+        return FileResponse(p, media_type="image/jpeg")
+
+    @app.get("/api/training/export")
+    def training_export():
+        data = ctx.training.export_yolo()
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="camspire-trainingsdaten-{time.strftime("%Y-%m-%d")}.zip"'})
+
+    @app.put("/api/training/{tid}")
+    def training_save(tid: str, body: TrainSave):
+        r = ctx.training.save(tid, body.boxes, body.verified)
+        if not r:
+            raise HTTPException(404)
+        return r
+
+    @app.delete("/api/training/{tid}")
+    def training_delete(tid: str):
+        ctx.training.delete(tid)
+        return {"ok": True}
+
+    # ------------------------------------------------------------------ System-Werkzeuge (nur Admin)
+    @app.get("/api/system/logs")
+    def system_logs(after: int = 0, level: str = "", q: str = "", limit: int = 1000):
+        from .system import BUFFER
+        return {"lines": BUFFER.query(after, level, q, max(1, min(limit, 5000))), "seq": BUFFER.seq}
+
+    @app.get("/api/system/logs/download")
+    def system_logs_download():
+        from .system import BUFFER
+        import datetime as _dt
+        txt = "\n".join(f"{_dt.datetime.fromtimestamp(r['ts']).strftime('%Y-%m-%d %H:%M:%S')} {r['level']:<7} {r['name']}: {r['msg']}"
+                        for r in BUFFER.query(limit=5000))
+        return Response(txt, media_type="text/plain; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="camspire-log-{int(time.time())}.txt"'})
+
+    @app.post("/api/system/restart")
+    def system_restart():
+        from .system import restart_process
+        restart_process()
+        return {"ok": True, "message": "CamSpire startet neu …"}
+
+    @app.post("/api/system/reload-cameras")
+    async def system_reload_cameras():
+        names = await asyncio.to_thread(ctx.reload_cameras)
+        return {"ok": True, "cameras": names}
+
+    @app.get("/api/system/backup")
+    def system_backup(faces: bool = True):
+        from .system import backup_zip
+        data = backup_zip(ctx, faces)
+        stamp = time.strftime("%Y-%m-%d")
+        return Response(data, media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="camspire-sicherung-{stamp}.zip"'})
+
+    @app.post("/api/system/restore")
+    async def system_restore(file: UploadFile = File(...)):
+        from .system import restore_zip, restart_process
+        try:
+            done = await asyncio.to_thread(restore_zip, ctx, await file.read())
+        except Exception as e:
+            raise HTTPException(422, f"Sicherung ungültig: {e}")
+        restart_process(1.5)
+        return {"ok": True, "restored": done}
+
+    @app.post("/api/system/factory-reset")
+    def system_factory_reset(body: ResetBody):
+        if body.confirm.strip().upper() != "ZURÜCKSETZEN":
+            raise HTTPException(400, "Bitte zur Bestätigung ZURÜCKSETZEN eintippen")
+        from .system import factory_reset, restart_process
+        factory_reset(ctx, body.keep_recordings)
+        restart_process(1.5)
+        return {"ok": True}
 
     @app.post("/api/settings/test-stream")
     def test_stream(body: StreamTest):

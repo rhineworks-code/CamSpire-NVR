@@ -3,6 +3,7 @@ import { settingsPage } from './settings.js';
 import { historyPage } from './history.js';
 import { initAccount, logout, registerSW, renderAuthScreen, isAndroidApp, appUpdateUrl } from './account.js';
 import { initLock } from './lock.js';
+import { initI18n } from './i18n.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const main = $('#main');
@@ -558,6 +559,7 @@ async function openEvent(id) {
           ${ev.protected ? `<dt>Schutz</dt><dd id="arch">${archText(ev)}</dd>` : ''}
         </dl></div>
         ${can('history') ? `<a class="btn primary" href="#/history?cam=${ev.camera}&t=${(ev.start_ts - 5).toFixed(0)}" id="ev-hist">${ICON.clock || ''}Im Verlauf ansehen</a>` : ''}
+        ${state.me?.is_admin && ev.snapshot_url ? '<button class="btn small" id="ev-train" title="Bild in die Trainingsdaten übernehmen und Objekte einrahmen">＋ Zum Training</button>' : ''}
         ${can('download') && (ev.snapshot_url || ev.clip) ? `<div class="dl-row">
           ${ev.snapshot_url ? `<a class="btn small" href="${ev.snapshot_url}" download>⬇ Bild</a>` : ''}
           ${ev.clip ? `<a class="btn small" href="${ev.clip.url}" download>⬇ Video (MP4)</a>` : ''}</div>` : ''}
@@ -580,6 +582,12 @@ async function openEvent(id) {
   listeners.add(fnP);
   const oldClose = card.onclose; card.onclose = () => { listeners.delete(fnP); oldClose?.(); };
   const eh = $('#ev-hist', card); if (eh) eh.onclick = () => closeModal();
+  const et = $('#ev-train', card);
+  if (et) et.onclick = async () => {
+    et.disabled = true;
+    try { const m = await import('/static/training.js'); await m.addEventToTraining(helpers(), ev.id); }
+    catch (e) { toast(esc(e.message)); et.disabled = false; }
+  };
   const lf = $('#livefeed', card);
   if (lf) { const t = setInterval(() => { lf.src = `/api/cameras/${ev.camera}/latest.jpg?w=1280&t=${Date.now()}`; }, 500); const oc = card.onclose; card.onclose = () => { clearInterval(t); oc?.(); }; }
   if ($('#fp', card)) $('#fp', card).onclick = async () => {
@@ -968,6 +976,7 @@ async function toggleArm() {
 }
 
 (async function boot() {
+  initI18n();
   registerSW();
   initAccount(helpers());
   const status = await (await fetch('/api/auth/status')).json();
