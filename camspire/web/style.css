@@ -326,8 +326,9 @@ body.auth-mode .app { display: none; }
 .auth-card { width: min(400px, 100%); background: rgba(17,23,41,.88); backdrop-filter: blur(14px); border: 1px solid var(--line); border-radius: 22px; padding: 28px 24px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
 .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
 .auth-brand img { width: 48px; height: 48px; }
-.auth-brand b { font-size: 21px; display: block; letter-spacing: .2px; }
-.auth-brand span { color: var(--muted); font-size: 12px; letter-spacing: 3px; }
+.auth-brand .wm { font-size: 26px; display: block; }
+.auth-brand .wm-nvr { display: block; color: #3fd3f0; font-size: 13px; font-weight: 600; letter-spacing: 5px; margin-top: 1px; }
+.auth-brand img { filter: drop-shadow(0 4px 14px rgba(31, 176, 217, .35)); }
 .auth-card h1 { margin: 6px 0 0; font-size: 22px; }
 .auth-card p { margin: 0 0 4px; }
 .auth-card label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -1133,3 +1134,14 @@ mark.man-hit, .man-res mark { background: color-mix(in srgb, #ffd34d 55%, transp
   #man-home span, #s-help span { display: none; }
   .man-anchor { display: none; }
 }
+
+/* ---------------------------------------------------------------- Logo-Schriftzug (wie im Logo: C türkis, S blau, „pire“ dünn) */
+.wm { font-family: "Montserrat", "Avenir Next", "Segoe UI", system-ui, sans-serif; letter-spacing: .2px; white-space: nowrap; line-height: 1.1; color: var(--text); }
+.wm b { font-weight: 800; }
+.wm i { font-style: normal; font-weight: 300; }
+.wm .wm-c { color: #22e6dc; }
+.wm .wm-s { color: #1a9be6; }
+.brand .wm { font-size: 21px; }
+[data-theme="contrast"] .wm .wm-c, [data-theme="contrast"] .wm .wm-s { color: var(--accent); }
+[data-theme="matrix"] .wm, [data-theme="matrix"] .wm .wm-c, [data-theme="matrix"] .wm .wm-s { color: var(--accent); }
+[data-theme="mac"] .brand .wm { font-size: 13px; text-transform: none; }
