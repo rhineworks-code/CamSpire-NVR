@@ -43,13 +43,15 @@ def _features(frame: np.ndarray) -> tuple[float, float, float, np.ndarray]:
     return mean, std, sharp, mag
 
 
-def _is_night(frame: np.ndarray) -> bool:
-    """Infrarot-/Nachtmodus: Kamera liefert Graustufen (fast keine Farbsättigung)."""
+def _saturation(frame: np.ndarray) -> float:
+    """Mittlere Farbsättigung – im Infrarot-/Nachtmodus liefert die Kamera (fast) Graustufen."""
     if frame.ndim != 3:
-        return True
+        return 0.0
     small = cv2.resize(frame, (80, 45), interpolation=cv2.INTER_AREA)
-    sat = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)[:, :, 1]
-    return float(sat.mean()) < 12
+    return float(cv2.cvtColor(small, cv2.COLOR_BGR2HSV)[:, :, 1].mean())
+
+
+MODE_STABLE = 20       # s: neuer Modus muss so lange anliegen, bevor umgeschaltet wird (kein Flattern)
 
 
 class TamperWatch:
@@ -66,6 +68,7 @@ class TamperWatch:
         self.refs: dict[str, np.ndarray] = {}
         self.mode: str | None = None
         self.mode_since = 0.0
+        self.mode_cand: tuple[str, float] | None = None
         self.since: dict[str, float] = {}       # Zustand -> seit wann
         self.active: dict[str, float] = {}      # gemeldete Zustände -> seit wann
         self.clear_since: dict[str, float] = {}
@@ -87,12 +90,25 @@ class TamperWatch:
         self.last = ts
         mean, std, sharp, mag = _features(frame)
         self.std, self.sharp = std, sharp
-        mode = "night" if _is_night(frame) else "day"
-        if mode != self.mode:
-            if self.mode is not None:
-                log.info("[%s] Kamera wechselt in den %smodus", self.cid, "Nacht" if mode == "night" else "Tag")
+        sat = _saturation(frame)
+        # Schwellen mit Abstand (Hysterese): Dämmerung/Mischlicht schaltet nicht ständig hin und her
+        seen = self.mode or ("night" if sat < 12 else "day")
+        if self.mode == "day" and sat < 9:
+            seen = "night"
+        elif self.mode == "night" and sat > 18:
+            seen = "day"
+        if self.mode is None:
+            self.mode, self.mode_since = seen, ts
+        elif seen != self.mode:
+            if not self.mode_cand or self.mode_cand[0] != seen:
+                self.mode_cand = (seen, ts)
+            elif ts - self.mode_cand[1] >= MODE_STABLE:
+                log.info("[%s] Kamera wechselt in den %smodus", self.cid, "Nacht" if seen == "night" else "Tag")
                 self.since.pop("moved", None)
-            self.mode, self.mode_since = mode, ts
+                self.mode, self.mode_since, self.mode_cand = seen, ts, None
+        else:
+            self.mode_cand = None
+        mode = self.mode
         ref = self.refs.get(mode)
         # Mit allen gelernten Ansichten vergleichen: wirklich verdreht passt zu keiner davon
         corr = max((float((mag * r).mean()) for r in self.refs.values()), default=1.0)
