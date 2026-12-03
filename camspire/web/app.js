@@ -182,7 +182,7 @@ document.addEventListener('visibilitychange', () => {
 window.addEventListener('pageshow', (e) => { if (e.persisted) resumeAll(); });
 window.addEventListener('online', resumeAll);
 
-export function camTile(cam, { big = false } = {}) {
+export function camTile(cam, { big = false, overlay = false } = {}) {
   const el = document.createElement('div');
   el.className = 'cam'; el.dataset.cam = cam.id;
   el.innerHTML = `
@@ -190,7 +190,7 @@ export function camTile(cam, { big = false } = {}) {
     <div class="hud">
       <div class="row"><i class="dot ${cam.stats?.status || ''}"></i><span class="name">${esc(cam.name)}</span>
         <div class="tools">
-          <button class="ai" title="KI-Ansicht mit Erkennungsrahmen">${ICON.ai}<span>KI</span></button>
+          ${overlay ? `<button class="ai" title="Erkennungsrahmen, Zonen und Linien einblenden">${ICON.ai}<span>Rahmen</span></button>` : ''}
           ${big ? '' : `<button class="open" title="Groß anzeigen">${ICON.expand}</button>`}
         </div></div>
       <div class="row counts"></div>
@@ -249,7 +249,7 @@ export function camTile(cam, { big = false } = {}) {
     const tick = () => { const n = new Image(); n.onload = () => (img.src = n.src); n.src = `/api/cameras/${cam.id}/latest.jpg?w=${big ? 1600 : 960}&t=${Date.now()}`; };
     tick(); clearInterval(timer); timer = setInterval(tick, big ? 400 : 700);
   };
-  $('.ai', el).onclick = (e) => { e.stopPropagation(); mode = mode === 'live' ? 'ai' : 'live'; $('.ai', el).classList.toggle('on', mode === 'ai'); mode === 'ai' ? showAI() : showLive(); };
+  if ($('.ai', el)) $('.ai', el).onclick = (e) => { e.stopPropagation(); mode = mode === 'live' ? 'ai' : 'live'; $('.ai', el).classList.toggle('on', mode === 'ai'); mode === 'ai' ? showAI() : showLive(); };
   const open = $('.open', el); if (open) open.onclick = (e) => { e.stopPropagation(); openCamera(cam); };
   el.updateCounts = (c = {}) => {
     const parts = ['person', 'vehicle', 'animal'].filter((g) => c[g] > 0).map((g) => `<span class="count c-${g}">${ICON[g]} ${c[g]}</span>`);
@@ -310,7 +310,7 @@ async function openCamera(cam, { ring = false } = {}) {
       <h3 style="margin:0;font-size:15px">Letzte Ereignisse</h3><div class="grid-events" id="cam-ev"></div></div>`, true);
   card.classList.toggle('ringing', ring);
   if (ring) chime();
-  const tile = camTile(cam, { big: true }); $('#tile', card).append(tile);
+  const tile = camTile(cam, { big: true, overlay: true }); $('#tile', card).append(tile);
   if ($('#cam-edit', card)) $('#cam-edit', card).onclick = () => { state.editCam = cam.id; closeModal(); location.hash = '#/settings'; };
   if ($('#det', card)) $('#det', card).onclick = async (e) => {
     const on = !e.currentTarget.classList.contains('on');

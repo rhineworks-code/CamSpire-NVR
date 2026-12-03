@@ -593,11 +593,18 @@ export async function historyPage(helpers, params = {}) {
   new ResizeObserver(draw).observe(tl);
   // Handy: Zeitachse füllt den Rest des Bildschirms (kein Scrollen der Seite nötig)
   const fitTl = () => {
-    if (innerWidth > 860) { tl.style.height = ''; return; }
+    if (innerWidth > 860) { tl.style.height = ''; H.main.style.paddingBottom = ''; return; }
+    // Seite unten nur so weit freihalten, wie die Navigationsleiste hoch ist – dann passt alles ohne Scrollen
     const nav = document.querySelector('.nav'), navH = nav ? nav.getBoundingClientRect().height : 70;
-    tl.style.height = Math.max(220, Math.round(innerHeight - navH - 12 - (tl.getBoundingClientRect().top + scrollY))) + 'px';
+    H.main.style.paddingBottom = `${Math.round(navH + 12)}px`;
+    const pad = navH + 12;
+    tl.style.height = Math.max(200, Math.round(innerHeight - pad - (tl.getBoundingClientRect().top + scrollY))) + 'px';
+    if (scrollY) scrollTo(0, 0);
   };
   addEventListener('resize', fitTl); requestAnimationFrame(fitTl); setTimeout(fitTl, 400);
+  // Ereignis-Leiste oder Mehrfach-Ansicht ändern die Höhe darüber -> Zeitachse neu einpassen
+  const fitRO = new ResizeObserver(() => fitTl());
+  [H.$('#h-evs'), H.$('.hist-player')?.parentElement].filter(Boolean).forEach((x) => fitRO.observe(x));
 
   // ---------------------------------------------------------------- Knöpfe
   H.$('#h-play').onclick = () => {
@@ -713,5 +720,5 @@ export async function historyPage(helpers, params = {}) {
   const refresh = setInterval(() => { if (S.t > now() - viewSpan()) ensureData(true); }, 15000);
   // Folger auch im Pausenzustand regelmäßig nachziehen (z. B. nach Sprüngen)
   const fsync = setInterval(() => { if (!S.live && !S.playing) S.followers.forEach((f) => f.sync(S.t, false, S.speed)); }, 1500);
-  return () => { removeEventListener('resize', fitTl); clearInterval(fsync); S.followers.forEach((f) => f.destroy()); destroyHls(); clearInterval(S.liveTimer); clearInterval(refresh); document.removeEventListener('keydown', keys); if (S.tile) S.tile.destroy(); liveBox.innerHTML = ''; };
+  return () => { removeEventListener('resize', fitTl); fitRO.disconnect(); H.main.style.paddingBottom = ''; clearInterval(fsync); S.followers.forEach((f) => f.destroy()); destroyHls(); clearInterval(S.liveTimer); clearInterval(refresh); document.removeEventListener('keydown', keys); if (S.tile) S.tile.destroy(); liveBox.innerHTML = ''; };
 }
