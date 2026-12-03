@@ -274,6 +274,7 @@ class CameraCfg(BaseModel):
     detect: DetectCfg = Field(default_factory=DetectCfg)
     hwaccel: Literal["cuda", "none"] = "cuda"
     faces: bool = True
+    face_level: int = Field(3, ge=1, le=5)   # Gesichtserkennung: 1 = sehr streng … 5 = sehr empfindlich
     record: bool = True
     record_mode: Literal["default", "events", "continuous", "off"] = "default"   # default = globale Einstellung
     events_days: int | None = None        # None = global
