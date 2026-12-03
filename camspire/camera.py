@@ -119,6 +119,7 @@ class CameraWorker:
         self.lines_px = {n: ((l.points[0][0] * W, l.points[0][1] * H), (l.points[1][0] * W, l.points[1][1] * H))
                          for n, l in self.cam.lines.items() if len(l.points) == 2}
         self.masks_px = [np.array([[x * W, y * H] for x, y in m], np.float32) for m in self.cam.masks]
+        self.detect_res = f"{W}×{H}"
         log.info("[%s] Erkennung mit %dx%d @ %d fps (%s)", self.cam.id, W, H, self.cam.detect.fps,
                  "NVDEC" if self.hwaccel else "CPU-Dekodierung")
 

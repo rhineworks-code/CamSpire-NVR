@@ -786,6 +786,21 @@ def create_app(ctx) -> FastAPI:
             raise HTTPException(400, "Gesichtserkennung ist deaktiviert")
         return ctx.faces
 
+    @app.get("/api/faces/stats")
+    def face_stats():
+        """Warum Gesichter verworfen werden – pro Kamera, mit Erkennungsauflösung."""
+        if not ctx.faces:
+            return {"cameras": []}
+        out = []
+        for cid, cam in ctx.cfg.cameras.items():
+            if not cam.faces:
+                continue
+            w = ctx.workers.get(cid)
+            res = getattr(w, "detect_res", None) if w else None
+            out.append({"id": cid, "name": cam.name, "stream": cam.detect.stream if cam.sub else "main",
+                        "res": res, **ctx.faces.stats.get(cid, {})})
+        return {"cameras": out}
+
     @app.get("/api/faces/persons")
     def persons():
         rows = db.query("""

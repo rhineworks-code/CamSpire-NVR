@@ -689,3 +689,11 @@ body.locked > *:not(#lock):not(#modal):not(#toasts) { visibility: hidden !import
   .cam-table td[data-l="Kamera"] { font-weight: 700; font-size: 15px; text-align: left; }
   .cam-table td[data-l="Kamera"]::before { content: none; }
 }
+
+/* Gesichter: Auswertung je Kamera */
+.fs-cam { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.fs-cam:last-of-type { border-bottom: 0; }
+.fs-h { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.fs-row { display: flex; justify-content: space-between; font-size: 13px; padding: 2px 0; }
+.fs-row span { color: var(--muted); }
+.fs-tip { margin-top: 8px; font-size: 13px; background: rgba(251,191,36,.08); border: 1px solid rgba(251,191,36,.25); border-radius: 10px; padding: 8px 10px; }
