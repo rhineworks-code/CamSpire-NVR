@@ -181,8 +181,9 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .modal-card { border-radius: 20px 20px 0 0; max-height: 92vh; }
   /* Ereignis-Kopf: oben Art + Name + Schließen, darunter die Aktionen über die volle Breite */
   .m-head { flex-wrap: wrap; gap: 8px; padding: 12px 14px; }
-  .m-head h2 { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .m-head .m-close { order: 1; }
+  .m-head h2 { font-size: 16px; flex: 1 1 0; min-width: 0; line-height: 1.3; }
+  .m-head .spacer { display: none; }
+  .m-head > [data-close] { order: 1; flex: none; align-self: flex-start; }
   .m-head .m-actions { order: 2; flex-basis: 100%; }
   .m-head .m-actions .btn.small { flex: 1; justify-content: center; }
 }
