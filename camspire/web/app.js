@@ -4,6 +4,7 @@ import { historyPage } from './history.js';
 import { initAccount, logout, registerSW, renderAuthScreen, isAndroidApp, appUpdateUrl } from './account.js';
 import { initLock } from './lock.js';
 import { initI18n } from './i18n.js';
+import { applyTheme } from './theme.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const main = $('#main');
@@ -976,6 +977,7 @@ async function toggleArm() {
 }
 
 (async function boot() {
+  applyTheme();
   initI18n();
   registerSW();
   initAccount(helpers());
