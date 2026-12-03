@@ -276,7 +276,7 @@ body:has(.savebar:not([hidden])) .toasts { bottom: 96px; }
 .cam .player { position: absolute; inset: 0; display: block; opacity: 0; transition: opacity .25s; }
 .cam.ready .player { opacity: 1; }
 .cam.ready .poster { visibility: hidden; }
-.cam.fallback .hud::after { content: "Standbild – Live-Video nicht verfügbar"; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
+.cam.fallback .hud::after { content: "Standbild – Live-Video nicht verfügbar · antippen für Details"; position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%);
   font-size: 11px; padding: 3px 9px; border-radius: 99px; background: rgba(10,14,26,.75); color: var(--muted); white-space: nowrap; }
 
 /* ---------- Verlauf ---------- */
