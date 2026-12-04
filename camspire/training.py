@@ -35,9 +35,52 @@ CREATE TABLE IF NOT EXISTS training_images (
     updated REAL
 );
 CREATE INDEX IF NOT EXISTS idx_training_cam ON training_images(camera, created);
+CREATE TABLE IF NOT EXISTS training_labels (
+    key TEXT PRIMARY KEY,
+    title TEXT,
+    created REAL
+);
 """
 
 EXTRA_LABELS = ["package", "license_plate", "face"]
+
+# Deutsche Namen und Gruppen der 80 Objekte, die das Erkennungsmodell von Haus aus kennt (Reihenfolge = Modell-Klassen)
+LABEL_GROUPS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("Personen & Fahrzeuge", [("person", "Person"), ("bicycle", "Fahrrad"), ("car", "Auto"), ("motorcycle", "Motorrad"),
+                              ("airplane", "Flugzeug"), ("bus", "Bus"), ("train", "Zug"), ("truck", "LKW"), ("boat", "Boot")]),
+    ("Straße & draußen", [("traffic light", "Ampel"), ("fire hydrant", "Hydrant"), ("stop sign", "Stoppschild"),
+                          ("parking meter", "Parkuhr"), ("bench", "Bank")]),
+    ("Tiere", [("bird", "Vogel"), ("cat", "Katze"), ("dog", "Hund"), ("horse", "Pferd"), ("sheep", "Schaf"), ("cow", "Kuh"),
+               ("elephant", "Elefant"), ("bear", "Bär"), ("zebra", "Zebra"), ("giraffe", "Giraffe")]),
+    ("Taschen & Zubehör", [("backpack", "Rucksack"), ("umbrella", "Regenschirm"), ("handbag", "Handtasche"),
+                           ("tie", "Krawatte"), ("suitcase", "Koffer")]),
+    ("Sport & Spiel", [("frisbee", "Frisbee"), ("skis", "Ski"), ("snowboard", "Snowboard"), ("sports ball", "Ball"),
+                       ("kite", "Drachen"), ("baseball bat", "Baseballschläger"), ("baseball glove", "Baseballhandschuh"),
+                       ("skateboard", "Skateboard"), ("surfboard", "Surfbrett"), ("tennis racket", "Tennisschläger")]),
+    ("Küche & Geschirr", [("bottle", "Flasche"), ("wine glass", "Weinglas"), ("cup", "Tasse"), ("fork", "Gabel"),
+                          ("knife", "Messer"), ("spoon", "Löffel"), ("bowl", "Schüssel")]),
+    ("Essen", [("banana", "Banane"), ("apple", "Apfel"), ("sandwich", "Sandwich"), ("orange", "Orange"),
+               ("broccoli", "Brokkoli"), ("carrot", "Karotte"), ("hot dog", "Hotdog"), ("pizza", "Pizza"),
+               ("donut", "Donut"), ("cake", "Kuchen")]),
+    ("Möbel & Wohnen", [("chair", "Stuhl"), ("couch", "Sofa"), ("potted plant", "Topfpflanze"), ("bed", "Bett"),
+                        ("dining table", "Tisch"), ("toilet", "Toilette")]),
+    ("Elektronik & Geräte", [("tv", "Fernseher"), ("laptop", "Laptop"), ("mouse", "Maus"), ("remote", "Fernbedienung"),
+                             ("keyboard", "Tastatur"), ("cell phone", "Handy"), ("microwave", "Mikrowelle"), ("oven", "Backofen"),
+                             ("toaster", "Toaster"), ("sink", "Spüle"), ("refrigerator", "Kühlschrank")]),
+    ("Sonstiges", [("book", "Buch"), ("clock", "Uhr"), ("vase", "Vase"), ("scissors", "Schere"), ("teddy bear", "Teddy"),
+                   ("hair drier", "Föhn"), ("toothbrush", "Zahnbürste")]),
+]
+EXTRA_TITLES = {"package": "Paket", "license_plate": "Kennzeichen", "face": "Gesicht"}
+BUILTIN_TITLES = {k: t for _, items in LABEL_GROUPS for k, t in items} | EXTRA_TITLES
+MIN_GOOD = {"builtin": 50, "custom": 150}     # ab hier lohnt sich Nachtrainieren (bekannte Objekte brauchen weniger)
+
+
+def _slug(title: str) -> str:
+    import re
+    import unicodedata
+    t = title.strip().lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace("ß", "ss")
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "_", t).strip("_")[:40]
 
 
 class Training:
@@ -50,9 +93,100 @@ class Training:
                 ctx.db.execute(stmt)
 
     # ------------------------------------------------------------------ Bezeichnungen
+    def custom_labels(self) -> list[dict]:
+        return self.ctx.db.query("SELECT key, title, created FROM training_labels ORDER BY title COLLATE NOCASE")
+
     def labels(self) -> list[str]:
-        track = list(self.ctx.cfg.objects.track or [])
-        return track + [l for l in EXTRA_LABELS if l not in track]
+        """Alle Klassen in fester Reihenfolge: 80 Modell-Klassen (Original-Nummern), Zusätze, eigene Bezeichnungen."""
+        coco = [k for _, items in LABEL_GROUPS for k, _ in items]
+        return coco + EXTRA_LABELS + [c["key"] for c in self.custom_labels() if c["key"] not in coco + EXTRA_LABELS]
+
+    def _counts(self) -> tuple[dict, dict]:
+        boxes: dict[str, int] = {}
+        images: dict[str, int] = {}
+        for r in self.ctx.db.query("SELECT boxes FROM training_images WHERE verified=1"):
+            seen = set()
+            for b in json.loads(r["boxes"] or "[]"):
+                if b.get("fp"):
+                    continue
+                boxes[b["label"]] = boxes.get(b["label"], 0) + 1
+                seen.add(b["label"])
+            for l in seen:
+                images[l] = images.get(l, 0) + 1
+        return boxes, images
+
+    def label_info(self) -> list[dict]:
+        """Bezeichnungen für die Oberfläche: Name, Gruppe, eigene/eingebaut, Anzahl Beispiele, Schnellauswahl."""
+        boxes, images = self._counts()
+        used = set(boxes)
+        for r in self.ctx.db.query("SELECT boxes FROM training_images WHERE verified=0"):
+            used |= {b["label"] for b in json.loads(r["boxes"] or "[]")}
+        track = set(self.ctx.cfg.objects.track or [])
+        out = []
+        def add(key, title, group, custom):
+            out.append({"key": key, "title": title, "group": group, "custom": custom, "count": boxes.get(key, 0),
+                        "images": images.get(key, 0), "goal": MIN_GOOD["custom" if custom else "builtin"],
+                        "quick": custom or key in track or key in used or key in EXTRA_LABELS})
+        for c in self.custom_labels():
+            add(c["key"], c["title"], "Eigene", True)
+        for g, items in LABEL_GROUPS:
+            for k, t in items:
+                add(k, t, g, False)
+        for k in EXTRA_LABELS:
+            add(k, EXTRA_TITLES[k], "Zusätzlich", False)
+        # unbekannte Bezeichnungen aus alten Daten nicht verlieren
+        known = {o["key"] for o in out}
+        for k in sorted(used - known):
+            add(k, k, "Eigene", True)
+        return out
+
+    def add_label(self, title: str) -> dict:
+        title = " ".join(title.split())[:40]
+        key = _slug(title)
+        if not key:
+            raise ValueError("Bitte einen Namen eingeben")
+        low = title.lower()
+        for k, t in BUILTIN_TITLES.items():
+            if k == key or t.lower() == low:
+                raise ValueError(f"„{t}“ gibt es schon")
+        for c in self.custom_labels():
+            if c["key"] == key or (c["title"] or "").lower() == low:
+                raise ValueError(f"„{c['title']}“ gibt es schon")
+        self.ctx.db.execute("INSERT INTO training_labels(key, title, created) VALUES(?,?,?)", (key, title, time.time()))
+        return {"key": key, "title": title}
+
+    def rename_label(self, key: str, title: str) -> dict:
+        title = " ".join(title.split())[:40]
+        if not title:
+            raise ValueError("Bitte einen Namen eingeben")
+        if key in BUILTIN_TITLES:
+            raise ValueError("Eingebaute Bezeichnungen lassen sich nicht umbenennen")
+        if not self.ctx.db.one("SELECT key FROM training_labels WHERE key=?", (key,)):
+            self.ctx.db.execute("INSERT INTO training_labels(key, title, created) VALUES(?,?,?)", (key, title, time.time()))
+        else:
+            self.ctx.db.execute("UPDATE training_labels SET title=? WHERE key=?", (title, key))
+        return {"key": key, "title": title}
+
+    def delete_label(self, key: str, move_to: str | None = None) -> dict:
+        """Eigene Bezeichnung löschen. Mit move_to werden alle Rahmen dorthin umgehängt (zusammenführen),
+        sonst werden die Rahmen mit dieser Bezeichnung entfernt."""
+        if key in BUILTIN_TITLES:
+            raise ValueError("Eingebaute Bezeichnungen lassen sich nicht löschen")
+        if move_to and move_to not in self.labels():
+            raise ValueError("Ziel-Bezeichnung unbekannt")
+        changed = 0
+        for r in self.ctx.db.query("SELECT id, boxes FROM training_images"):
+            bx = json.loads(r["boxes"] or "[]")
+            if not any(b["label"] == key for b in bx):
+                continue
+            if move_to:
+                bx = [(dict(b, label=move_to) if b["label"] == key else b) for b in bx]
+            else:
+                bx = [b for b in bx if b["label"] != key]
+            self.ctx.db.execute("UPDATE training_images SET boxes=?, updated=? WHERE id=?", (json.dumps(bx), time.time(), r["id"]))
+            changed += 1
+        self.ctx.db.execute("DELETE FROM training_labels WHERE key=?", (key,))
+        return {"images": changed}
 
     # ------------------------------------------------------------------ Bilder hinzufügen
     def _suggest(self, img: np.ndarray) -> list[dict]:
@@ -61,7 +195,7 @@ class Training:
         if det is None:
             return []
         H, W = img.shape[:2]
-        wanted = set(self.labels())
+        wanted = {l['key'] for l in self.label_info() if l['quick']}
         try:
             dets = det.detect(img, 0.35)
         except Exception:
@@ -150,12 +284,16 @@ class Training:
         return {"images": len(rows), "verified": sum(1 for r in rows if r["verified"]), "labels": per, "false_positives": fp}
 
     def save(self, tid: str, boxes: list[dict], verified: bool) -> dict:
+        valid = set(self.labels()) | {l["key"] for l in self.label_info()}
         clean = []
         for b in boxes:
             x1, y1, x2, y2 = [min(1.0, max(0.0, float(v))) for v in b["box"]]
             if x2 - x1 < 0.003 or y2 - y1 < 0.003:
                 continue
-            clean.append({"label": str(b["label"]), "box": [round(min(x1, x2), 4), round(min(y1, y2), 4),
+            lbl = str(b["label"])
+            if lbl not in valid:
+                continue
+            clean.append({"label": lbl, "box": [round(min(x1, x2), 4), round(min(y1, y2), 4),
                                                              round(max(x1, x2), 4), round(max(y1, y2), 4)],
                           "fp": bool(b.get("fp")), "difficult": bool(b.get("difficult"))})
         self.ctx.db.execute("UPDATE training_images SET boxes=?, verified=?, updated=? WHERE id=?",
@@ -202,7 +340,8 @@ class Training:
             z.writestr("LIESMICH.txt",
                        f"CamSpire-Trainingsdaten – {n} bestätigte Bilder\n\n"
                        "Format: YOLO (eine .txt pro Bild: Klasse x_mitte y_mitte breite höhe, alles 0..1).\n"
-                       "Bilder ohne Rahmen sind Hintergrund (enthalten nichts Gesuchtes) – sie helfen gegen Fehlalarme.\n\n"
+                       "Bilder ohne Rahmen sind Hintergrund (enthalten nichts Gesuchtes) – sie helfen gegen Fehlalarme.\n"
+                       "Die Klassen 0–79 entsprechen dem Standardmodell, eigene Bezeichnungen folgen danach.\n\n"
                        "Nachtrainieren z. B. mit Ultralytics:\n"
                        "  yolo detect train data=data.yaml model=yolo11m.pt epochs=50 imgsz=640\n"
                        "  yolo export model=runs/detect/train/weights/best.pt format=onnx\n")

@@ -446,6 +446,9 @@ einrahmen – als Grundlage, um das Erkennungsmodell gezielt auf deine Kameras n
 
 - **Bilder hinzufügen:** im Ereignis-Fenster „＋ Zum Training“ oder oben „+ Aktuelles Kamerabild“. Die Erkennung
   schlägt Rahmen vor (gestrichelt) – prüfen, korrigieren, Fehlendes ergänzen.
+- **Bezeichnungen:** alle 80 Objekte, die das Modell kennt (Rucksack, Ball, Koffer, Topfpflanze …), plus eigene wie
+  „Briefkasten“ oder „Spielzeugauto“ – anlegen, umbenennen, zusammenführen. Ein Balken zeigt, ob genug Beispiele da sind
+  (bekannte Objekte ab ~50, eigene ab ~150). Im Editor: Schnellauswahl, Suche mit **L**, Tasten **1–9**.
 - **Fehlalarm:** Rahmen auf etwas, das fälschlich erkannt wurde (Türknauf, Schatten) – lehrt das Modell, dass dort nichts ist.
 - **Schwierig:** kaum erkennbare Objekte markieren.
 - **Bestätigen:** nur bestätigte Bilder kommen in den Export. Bilder ohne Rahmen sind ausdrücklich erwünscht (Hintergrund).
