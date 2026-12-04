@@ -1117,13 +1117,27 @@ function applyNav() {
   chip.innerHTML = `<a href="#/settings" class="me-link" title="Mein Konto"><i>${esc((me.display_name || me.username).slice(0, 1).toUpperCase())}</i><span>${esc(me.display_name || me.username)}</span></a>
     <button class="btn icon small" id="me-out" title="Abmelden"><svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H3"/></svg></button>`;
   $('#me-out').onclick = logout;
-  let arm = $('#arm-btn');
-  if (!arm) { arm = document.createElement('button'); arm.id = 'arm-btn'; arm.className = 'arm-btn'; $('.nav').insertBefore(arm, chip); arm.onclick = toggleArm; }
-  renderArm();
+  if (!armEl) {
+    const arm = armEl = document.createElement('button'); arm.id = 'arm-btn'; arm.className = 'arm-btn'; $('.nav').insertBefore(arm, chip); arm.onclick = toggleArm;
+    // Handy: nicht schwebend über dem Inhalt, sondern in der Kopfzeile der jeweiligen Seite
+    new MutationObserver(placeArm).observe(main, { childList: true });
+    MOBILE.addEventListener?.('change', placeArm);
+  }
+  renderArm(); placeArm();
+}
+
+let armEl = null;   // bleibt erhalten, auch wenn die Seite (mit ihrer Kopfzeile) neu gezeichnet wird
+const MOBILE = matchMedia('(max-width: 860px)');
+function placeArm() {
+  const arm = armEl; if (!arm) return;
+  const head = MOBILE.matches ? main.querySelector(':scope > .page-head') : null;
+  if (head) { if (arm.parentElement !== head) head.append(arm); arm.hidden = false; }
+  else if (MOBILE.matches) arm.hidden = true;   // Seite ohne Kopfzeile (z. B. Vollbild): ausblenden
+  else { arm.hidden = false; if (arm.parentElement !== $('.nav')) $('.nav').insertBefore(arm, $('#me-chip')); }
 }
 
 function renderArm() {
-  const b = $('#arm-btn'); if (!b) return;
+  const b = armEl; if (!b) return;
   const a = state.alarm;
   b.hidden = !a;
   if (!a) return;
