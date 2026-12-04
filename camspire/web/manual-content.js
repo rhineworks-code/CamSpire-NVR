@@ -813,15 +813,33 @@ actions:
   { id: 't-bilder', t: 'Bilder hinzufügen und einrahmen', k: 'bilder hinzufügen rahmen einrahmen vorschlag bestätigen fehlalarm schwierig', h: `
     ${STEPS('Bilder hinzufügen: im Ereignis-Fenster „＋ Zum Training“ oder oben „+ Aktuelles Kamerabild“.',
       'Die Erkennung schlägt Rahmen vor (gestrichelt). Prüfen, korrigieren, Fehlendes ergänzen.',
-      'Jedem Rahmen die richtige Bezeichnung geben.',
+      'Jedem Rahmen die richtige Bezeichnung geben: oben in der Schnellauswahl antippen oder mit <b>L</b> die Suche öffnen.',
       'Rahmen um Dinge, die fälschlich erkannt wurden, als <b>Fehlalarm</b> markieren.',
       'Kaum erkennbare Objekte als <b>schwierig</b> markieren.',
       '<b>Bestätigen</b>: Nur bestätigte Bilder kommen in den Export. Bilder ganz ohne Rahmen sind ausdrücklich erwünscht (Hintergrund).')}
   ` },
+  { id: 't-labels', t: 'Bezeichnungen: 80 Objekte und eigene', k: 'bezeichnung eigene neue objekt briefkasten spielzeugauto alltagsgegenstände anlegen umbenennen zusammenführen klasse label', h: `
+    <p>Unter ${P('Trainingsdaten → Bezeichnungen')} stehen alle Dinge, die du einrahmen kannst:</p>
+    ${LIST('<b>80 bekannte Objekte</b>, die das Modell schon kennt – von Person und Auto über Rucksack, Koffer, Ball und Fahrrad bis Stuhl, Topfpflanze und Handy, nach Gruppen sortiert.',
+      '<b>Paket, Kennzeichen, Gesicht</b>',
+      '<b>Eigene Bezeichnungen</b> wie „Briefkasten“, „Spielzeugauto“ oder „Mülltonne“. Anlegen oben im Feld oder direkt im Editor: suchen und „＋ … als neue Bezeichnung anlegen“.')}
+    <p>Normal angezeigt werden nur die Bezeichnungen, die du nutzt, eigene und überwachte. „alle anzeigen“ blendet den Rest ein.
+    Eigene Bezeichnungen lassen sich umbenennen und löschen. Beim Löschen einer benutzten Bezeichnung kannst du ihre Rahmen in eine andere
+    übernehmen (zusammenführen), z. B. „Spielzeug-Auto“ in „Spielzeugauto“.</p>
+    <h4>Wie viele Beispiele?</h4>
+    ${TABLE(['', 'zu wenig', 'erste Ergebnisse', 'genug', 'sehr gut'], [
+      ['bekannte Objekte', 'unter 17', '17–49', 'ab 50', 'ab 100'],
+      ['eigene Bezeichnungen', 'unter 50', '50–149', 'ab 150', 'ab 300'],
+    ])}
+    <p>Der Balken an jeder Bezeichnung zeigt den Stand. Gezählt werden Rahmen auf bestätigten Bildern.</p>
+    ${TIP('Eigene Bezeichnungen lohnen sich vor allem gegen Verwechslungen: Ein Spielzeugauto, das als Auto gemeldet wird, als „Spielzeugauto“ einrahmen. Für unbewegliche Dinge wie den Briefkasten ist eine Zone meist der bessere Weg – als Bezeichnung hilft er nur, wenn er fälschlich als Person oder Paket erkannt wird.')}
+    ${NOTE('Damit das Modell neue Bezeichnungen tatsächlich erkennt, muss es mit dem exportierten Datensatz nachtrainiert werden. Im Export behalten die 80 bekannten Objekte ihre Original-Nummern, eigene folgen danach.')}
+  ` },
   { id: 't-tasten', t: 'Tastenkürzel im Editor', k: 'tastenkürzel shortcuts tastatur w entf tab', h: `
     ${TABLE(['Taste', 'Funktion'], [
       [K('W'), 'neuer Rahmen'], [K('Entf'), 'Rahmen löschen'], [K('Tab'), 'nächster Rahmen'],
-      [`${K('S')} / ${K('Shift', 'S')}`, 'Bezeichnung weiter / zurück'], [K('D'), 'schwierig'], [K('X'), 'Fehlalarm'],
+      [K('L'), 'Bezeichnung suchen oder neu anlegen'], [`${K('1')} … ${K('9')}`, 'Bezeichnung aus der Schnellauswahl'],
+      [`${K('S')} / ${K('Shift', 'S')}`, 'nächste / vorige Bezeichnung der Schnellauswahl'], [K('D'), 'schwierig'], [K('X'), 'Fehlalarm'],
       ['Pfeiltasten', 'Rahmen verschieben'], [`${K('Shift')} + Pfeile`, 'Rahmengröße ändern'], [K('F'), 'nur gewählten Rahmen zeigen'],
       [K('Leertaste'), 'bestätigen und nächstes Bild'], [K('Esc'), 'Auswahl aufheben'],
     ])}

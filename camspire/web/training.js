@@ -1,11 +1,22 @@
 // CamSpire NVR – Trainingsdaten: Bilder sammeln, Objekte einrahmen, als Datensatz exportieren
 let H;
-const LABEL_DE = {
-  person: 'Person', car: 'Auto', truck: 'LKW', bus: 'Bus', motorcycle: 'Motorrad', bicycle: 'Fahrrad', dog: 'Hund', cat: 'Katze',
-  bird: 'Vogel', horse: 'Pferd', package: 'Paket', license_plate: 'Kennzeichen', face: 'Gesicht',
-};
 const COLORS = ['#ffc850', '#3caaff', '#78e678', '#f472b6', '#a78bfa', '#fb923c', '#22d3ee', '#facc15', '#f87171', '#34d399', '#c084fc', '#60a5fa', '#e879f9'];
-const ln = (l) => LABEL_DE[l] || l;
+// Bezeichnungen vom Server: key → { title, group, custom, count, goal, quick }
+let LBL = {}, LBL_LIST = [];
+const setLabels = (list) => { LBL_LIST = list; LBL = Object.fromEntries(list.map((l) => [l.key, l])); };
+const ln = (l) => LBL[l]?.title || l;
+const fold = (s) => String(s).toLowerCase().replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/ß/g, 'ss');
+// Suche im deutschen Namen und in der Gruppe („tiere“); englische Schlüssel nur am Wortanfang (sonst findet „ruck“ den „truck“)
+const matchQ = (l, q) => !q || fold(l.title).includes(q) || fold(l.group).includes(q) || fold(l.key).split(/[ _]/).some((w) => w.startsWith(q));
+const rankQ = (l, q) => { const t = fold(l.title); return t === q ? 0 : t.startsWith(q) ? 1 : t.split(/[\s-]/).some((w) => w.startsWith(q)) ? 2 : t.includes(q) ? 3 : 4; };
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+// Wie weit eine Bezeichnung fürs Nachtrainieren ist
+const progress = (l) => {
+  const f = Math.min(1, l.count / l.goal);
+  const txt = !l.count ? 'noch keine Beispiele' : l.count < l.goal / 3 ? 'zu wenig' : l.count < l.goal ? 'erste Ergebnisse möglich'
+    : l.count < l.goal * 2 ? 'genug zum Nachtrainieren' : 'sehr gut';
+  return { f, txt, cls: !l.count ? '' : l.count < l.goal / 3 ? 'low' : l.count < l.goal ? 'mid' : 'ok' };
+};
 
 // ---------------------------------------------------------------- Übersicht (Einstellungs-Reiter)
 export async function tabTraining(el, helpers) {
@@ -26,9 +37,70 @@ export async function tabTraining(el, helpers) {
         <a class="btn small" href="/api/training/export" id="tr-export">⬇ Datensatz (YOLO)</a>
       </div>
       <div class="tr-grid" id="tr-grid"></div>
+    </div>
+    <div class="card form"><h3>Bezeichnungen</h3>
+      <p class="muted" style="margin-top:0">Alles, was du einrahmen kannst. Die 80 bekannten Objekte kennt das Modell schon – für sie reichen
+      etwa 50 Beispiele, um es auf deine Kameras abzustimmen. Für <b>eigene Bezeichnungen</b> wie „Briefkasten“ oder „Spielzeugauto“ braucht es
+      deutlich mehr: ab etwa 150 eingerahmten Beispielen, besser 300, bei Tag und Nacht und aus verschiedenen Blickwinkeln.</p>
+      <form class="tl-add" id="tl-add"><input id="tl-new" maxlength="40" placeholder="Neue Bezeichnung, z. B. Briefkasten" autocomplete="off">
+        <button class="btn primary small" type="submit">＋ Anlegen</button></form>
+      <div class="tl-bar"><input type="search" id="tl-q" placeholder="Bezeichnung suchen …" autocomplete="off">
+        <label class="tl-all"><input type="checkbox" id="tl-all"> alle anzeigen</label></div>
+      <div id="tl-list"></div>
     </div>`;
+  const lst = { q: '', all: false };
+  const renderLabels = () => {
+    const q = fold(lst.q.trim());
+    const list = LBL_LIST.filter((l) => (lst.all || q || l.quick) && matchQ(l, q));
+    const groups = [...new Set(list.map((l) => l.group))];
+    H.$('#tl-list', el).innerHTML = list.length ? groups.map((g) => `<div class="tl-group"><h4 class="sub-h">${H.esc(g)}</h4>${list.filter((l) => l.group === g).map((l) => {
+      const pr = progress(l);
+      return `<div class="tl-row" data-k="${H.esc(l.key)}"><div class="tl-name"><b>${H.esc(l.title)}</b>
+        <small>${plural(l.count, 'Rahmen', 'Rahmen')} in ${plural(l.images, 'Bild', 'Bildern')} · ${pr.txt}</small></div>
+        <div class="tl-prog ${pr.cls}" title="${l.count} von ${l.goal} empfohlenen Beispielen"><i style="width:${Math.round(pr.f * 100)}%"></i></div>
+        ${l.custom ? `<button class="btn icon small" data-ren title="Umbenennen">✎</button><button class="btn icon small danger" data-del title="Löschen">${H.ICON.trash}</button>` : '<span class="tl-sp"></span>'}
+      </div>`; }).join('')}</div>`).join('')
+      : `<p class="muted">Keine Bezeichnung gefunden.${lst.q.trim() ? ` Oben als neue Bezeichnung anlegen?` : ''}</p>`;
+    H.$$('.tl-row [data-ren]', el).forEach((b) => (b.onclick = async () => {
+      const k = b.closest('.tl-row').dataset.k, t = prompt('Neuer Name:', ln(k));
+      if (!t || t === ln(k)) return;
+      try { await H.api(`/api/training/labels/${encodeURIComponent(k)}`, { method: 'PUT', json: { title: t } }); await load(); }
+      catch (x) { H.toast(H.esc(x.message)); }
+    }));
+    H.$$('.tl-row [data-del]', el).forEach((b) => (b.onclick = () => deleteLabel(b.closest('.tl-row').dataset.k)));
+  };
+  const deleteLabel = async (k) => {
+    const l = LBL[k];
+    const run = async (moveTo) => {
+      try {
+        const r = await H.api(`/api/training/labels/${encodeURIComponent(k)}${moveTo ? `?move_to=${encodeURIComponent(moveTo)}` : ''}`, { method: 'DELETE' });
+        H.toast(moveTo ? `„${H.esc(l.title)}“ in „${H.esc(ln(moveTo))}“ übernommen (${r.images} Bilder)` : `„${H.esc(l.title)}“ gelöscht`);
+        H.closeModal(); await load();
+      } catch (x) { H.toast(H.esc(x.message)); }
+    };
+    if (!l.count) { if (confirm(`Bezeichnung „${l.title}“ löschen?`)) run(null); return; }
+    const card = H.openModal(`<div class="m-head"><h2>„${H.esc(l.title)}“ löschen</h2><span class="spacer"></span><button class="btn icon" data-close>✕</button></div>
+      <p>Diese Bezeichnung steckt in <b>${l.count} Rahmen</b>. Was soll mit ihnen passieren?</p>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center"><span>Übernehmen in</span>
+        <select id="dl-to">${LBL_LIST.filter((x) => x.key !== k).map((x) => `<option value="${H.esc(x.key)}">${H.esc(x.title)}${x.custom ? ' (eigene)' : ''}</option>`).join('')}</select>
+        <button class="btn primary" id="dl-move">Zusammenführen</button></div>
+      <p class="muted" style="margin-top:14px">Oder die Rahmen mit dieser Bezeichnung entfernen:</p>
+      <button class="btn danger" id="dl-drop">Bezeichnung und ${l.count} Rahmen löschen</button>`);
+    H.$('#dl-move', card).onclick = () => run(H.$('#dl-to', card).value);
+    H.$('#dl-drop', card).onclick = () => run(null);
+  };
+  H.$('#tl-q', el).oninput = (e) => { lst.q = e.target.value; renderLabels(); };
+  H.$('#tl-all', el).onchange = (e) => { lst.all = e.target.checked; renderLabels(); };
+  H.$('#tl-add', el).onsubmit = async (e) => {
+    e.preventDefault();
+    const inp = H.$('#tl-new', el), t = inp.value.trim(); if (!t) return;
+    try { const r = await H.api('/api/training/labels', { method: 'POST', json: { title: t } }); inp.value = ''; H.toast(`„${H.esc(r.title)}“ angelegt`); await load(); }
+    catch (x) { H.toast(H.esc(x.message)); }
+  };
+
   const load = async () => {
     const r = await H.api(`/api/training?state=${st.state}${st.camera ? `&camera=${st.camera}` : ''}`);
+    setLabels(r.label_info); renderLabels();
     const s = r.stats;
     H.$('#tr-stats', el).innerHTML = `<span><b>${s.verified}</b> von ${s.images} Bildern bestätigt</span>`
       + Object.entries(s.labels).sort((a, b) => b[1] - a[1]).map(([l, n]) => `<span class="tr-pill">${H.esc(ln(l))} <b>${n}</b></span>`).join('')
@@ -64,6 +136,7 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
   H = helpers;
   const meta = await H.api('/api/training?state=all');
   const labels = meta.labels;
+  setLabels(meta.label_info);
   let img = await H.api(`/api/training?state=all`).then((r) => r.images.find((x) => x.id === id));
   if (!img) { H.toast('Bild nicht gefunden'); return; }
   const card = H.openModal(`
@@ -72,13 +145,15 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
     <div class="ann">
       <div class="ann-tools">
         <button class="btn small" id="an-add" title="Neuer Rahmen (W)">＋ Rahmen</button>
-        <select id="an-label" title="Bezeichnung (S / Shift+S)"></select>
+        <div class="lp-wrap"><button class="btn small lp-btn" id="an-label" title="Bezeichnung wählen (L), S / Shift+S: nächste / vorige"></button>
+          <div class="lp" id="an-lp" hidden><input type="search" id="an-lq" placeholder="Suchen oder neu anlegen …" autocomplete="off"><div class="lp-list" id="an-ll"></div></div></div>
         <button class="btn small" id="an-fp" title="Fehlalarm: hier ist kein solches Objekt">Fehlalarm</button>
         <button class="btn small" id="an-diff" title="Schwer erkennbar (D)">Schwierig</button>
         <button class="btn small danger" id="an-del" title="Rahmen löschen (Entf)">Löschen</button>
         <span class="spacer"></span>
         <button class="btn small" id="an-help" title="Tastenkürzel (?)">?</button>
       </div>
+      <div class="an-quick" id="an-quick"></div>
       <div class="ann-stage" id="an-stage"><img id="an-img" alt="" draggable="false"><div class="ann-layer" id="an-layer"></div></div>
       <div class="ann-hint muted" id="an-hint"></div>
       <div class="ann-foot">
@@ -89,9 +164,62 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
       </div>
     </div>`, true);
   card.classList.add('ann-card');
-  const stage = H.$('#an-stage', card), layer = H.$('#an-layer', card), im = H.$('#an-img', card), sel = H.$('#an-label', card);
-  sel.innerHTML = labels.map((l) => `<option value="${l}">${H.esc(ln(l))}</option>`).join('');
-  const color = (l) => COLORS[Math.max(0, labels.indexOf(l)) % COLORS.length];
+  const stage = H.$('#an-stage', card), layer = H.$('#an-layer', card), im = H.$('#an-img', card), lbtn = H.$('#an-label', card);
+  const lp = H.$('#an-lp', card), lq = H.$('#an-lq', card), ll = H.$('#an-ll', card), quickEl = H.$('#an-quick', card);
+  const color = (l) => COLORS[Math.max(0, LBL_LIST.findIndex((x) => x.key === l)) % COLORS.length];
+  // aktuelle Bezeichnung (für neue Rahmen bzw. den gewählten Rahmen); Schnellauswahl = eigene, benutzte, überwachte
+  const quick = () => { const q = LBL_LIST.filter((l) => l.quick).map((l) => l.key); return q.length ? q : ['person']; };
+  const sel = { value: quick()[0] };
+  const renderQuick = () => {
+    quickEl.innerHTML = quick().map((k, i) => `<button class="chip ${k === sel.value ? 'on' : ''}" data-k="${H.esc(k)}" title="${i < 9 ? `Taste ${i + 1}` : ''}">
+      <i style="background:${color(k)}"></i>${H.esc(ln(k))}</button>`).join('');
+    lbtn.innerHTML = `<i class="lp-dot" style="background:${color(sel.value)}"></i>${H.esc(ln(sel.value))} ▾`;
+  };
+  quickEl.onclick = (e) => { const b = e.target.closest('[data-k]'); if (b) setLabel(b.dataset.k); };
+  const setLabel = (k) => { sel.value = k; if (boxes[cur]) { boxes[cur].label = k; touch(boxes[cur]); } draw(); };
+  // Durchsuchbare Auswahl
+  let lpItems = [], lpIdx = 0;
+  const renderLp = () => {
+    const q = fold(lq.value.trim());
+    const quickSet = new Set(quick());
+    const hits = LBL_LIST.filter((l) => matchQ(l, q));
+    if (q) hits.sort((a, b) => rankQ(a, q) - rankQ(b, q));
+    const ordered = q ? hits.map((l) => ({ ...l, group: rankQ(l, q) < 4 ? 'Treffer' : l.group })) : [...hits.filter((l) => quickSet.has(l.key)).map((l) => ({ ...l, group: 'Häufig' })), ...hits];
+    lpItems = ordered.map((l) => l.key);
+    const exact = q && LBL_LIST.some((l) => fold(l.title) === q);
+    let html = '', g = null;
+    ordered.forEach((l, i) => {
+      if (l.group !== g) { g = l.group; html += `<div class="lp-g">${H.esc(g)}</div>`; }
+      html += `<button class="lp-it ${i === lpIdx ? 'act' : ''} ${l.key === sel.value ? 'on' : ''}" data-i="${i}"><i style="background:${color(l.key)}"></i>${H.esc(l.title)}
+        ${l.count ? `<small>${l.count}</small>` : ''}</button>`;
+    });
+    if (q && !exact) { html += `<button class="lp-it lp-new ${lpIdx === ordered.length ? 'act' : ''}" data-new>＋ „${H.esc(lq.value.trim())}“ als neue Bezeichnung anlegen</button>`; lpItems.push('__new'); }
+    ll.innerHTML = html || '<div class="muted" style="padding:8px">Nichts gefunden</div>';
+    ll.querySelector('.act')?.scrollIntoView({ block: 'nearest' });
+  };
+  const openLp = () => { lp.hidden = false; lq.value = ''; lpIdx = 0; renderLp(); lq.focus(); };
+  const closeLp = () => { lp.hidden = true; };
+  const pickLp = async (i) => {
+    const k = lpItems[i]; if (k === undefined) return;
+    if (k === '__new') {
+      try {
+        const r = await H.api('/api/training/labels', { method: 'POST', json: { title: lq.value.trim() } });
+        setLabels(await H.api('/api/training/labels')); LBL[r.key].quick = true;
+        H.toast(`„${H.esc(r.title)}“ angelegt`); setLabel(r.key);
+      } catch (x) { H.toast(H.esc(x.message)); return; }
+    } else { if (LBL[k]) LBL[k].quick = true; setLabel(k); }
+    closeLp();
+  };
+  lbtn.onclick = (e) => { e.stopPropagation(); lp.hidden ? openLp() : closeLp(); };
+  lq.oninput = () => { lpIdx = 0; renderLp(); };
+  lq.onkeydown = (e) => {
+    if (e.key === 'ArrowDown') { lpIdx = Math.min(lpItems.length - 1, lpIdx + 1); renderLp(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { lpIdx = Math.max(0, lpIdx - 1); renderLp(); e.preventDefault(); }
+    else if (e.key === 'Enter') { e.preventDefault(); pickLp(lpIdx); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeLp(); }
+  };
+  ll.onclick = (e) => { const b = e.target.closest('.lp-it'); if (b) pickLp(b.dataset.new !== undefined ? lpItems.length - 1 : Number(b.dataset.i)); };
+  card.addEventListener('pointerdown', (e) => { if (!lp.hidden && !e.target.closest('.lp-wrap')) closeLp(); });
   let boxes = [], cur = -1, adding = false, focus = false, dirty = false;
 
   const show = (data) => {
@@ -120,6 +248,7 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
     H.$('#an-fp', card).classList.toggle('on', !!b?.fp);
     H.$('#an-diff', card).classList.toggle('on', !!b?.difficult);
     if (b) sel.value = b.label;
+    renderQuick();
     stage.classList.toggle('adding', adding);
     H.$('#an-add', card).classList.toggle('on', adding);
   };
@@ -174,7 +303,7 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
   // Werkzeuge
   const act = {
     add: () => { adding = !adding; draw(); },
-    label: (dir) => { const i = labels.indexOf(sel.value); sel.value = labels[(i + dir + labels.length) % labels.length]; if (boxes[cur]) { boxes[cur].label = sel.value; touch(boxes[cur]); } draw(); },
+    label: (dir) => { const q = quick(); const i = q.indexOf(sel.value); setLabel(q[(i + dir + q.length) % q.length]); },
     fp: () => { const b = boxes[cur]; if (!b) return; b.fp = !b.fp; touch(b); draw(); },
     diff: () => { const b = boxes[cur]; if (!b) return; b.difficult = !b.difficult; touch(b); draw(); },
     del: () => { if (cur < 0) return; boxes.splice(cur, 1); cur = -1; dirty = true; draw(); },
@@ -193,13 +322,13 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
     },
   };
   H.$('#an-add', card).onclick = act.add;
-  sel.onchange = () => { if (boxes[cur]) { boxes[cur].label = sel.value; touch(boxes[cur]); draw(); } };
   H.$('#an-fp', card).onclick = act.fp;
   H.$('#an-diff', card).onclick = act.diff;
   H.$('#an-del', card).onclick = act.del;
   H.$('#an-help', card).onclick = () => H.toast(`<div style="font-size:12px;line-height:1.6"><b>Tastenkürzel</b><br>
     W – neuer Rahmen · Entf – löschen · Tab – nächster Rahmen (größter zuerst)<br>
-    S / Shift+S – nächste / vorige Bezeichnung · D – schwierig · X – Fehlalarm<br>
+    L – Bezeichnung suchen · 1–9 – Schnellauswahl · S / Shift+S – nächste / vorige<br>
+    D – schwierig · X – Fehlalarm<br>
     Pfeile – verschieben · Shift+Pfeile – Größe · F – nur gewählten Rahmen zeigen<br>
     Leertaste – bestätigen & weiter · Esc – Auswahl aufheben</div>`, null, 12000);
 
@@ -232,12 +361,13 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
 
   const key = (e) => {
     if (!card.isConnected) { document.removeEventListener('keydown', key, true); return; }
-    if (e.target.matches('input, select, textarea')) return;
+    if (e.target.matches('input, select, textarea') && card.contains(e.target)) return;   // Eingaben außerhalb (z. B. Kamera-Auswahl) blockieren die Kürzel nicht
     const k = e.key, step = 0.005;
     const handled = {
       w: act.add, W: act.add, s: () => act.label(1), S: () => act.label(-1), d: act.diff, D: act.diff, x: act.fp, X: act.fp,
       Delete: act.del, Backspace: act.del, Tab: act.nextBox, f: () => { focus = !focus; draw(); }, F: () => { focus = !focus; draw(); },
-      ' ': save, '?': () => H.$('#an-help', card).click(),
+      ' ': save, '?': () => H.$('#an-help', card).click(), l: openLp, L: openLp,
+      ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => [String(n), () => { const q = quick(); if (q[n - 1]) setLabel(q[n - 1]); }])),
       Escape: () => { if (cur >= 0 || adding) { adding = false; select(-1); } else return 'pass'; },
       ArrowLeft: () => act.nudge(-step, 0, e.shiftKey), ArrowRight: () => act.nudge(step, 0, e.shiftKey),
       ArrowUp: () => act.nudge(0, -step, e.shiftKey), ArrowDown: () => act.nudge(0, step, e.shiftKey),
@@ -247,5 +377,6 @@ export async function openAnnotator(helpers, id, order = [id], onDone = null) {
     e.preventDefault(); e.stopPropagation();
   };
   document.addEventListener('keydown', key, true);
+  document.activeElement?.blur?.();
   show(img);
 }

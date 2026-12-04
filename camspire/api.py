@@ -49,6 +49,10 @@ class TrainSave(BaseModel):
     verified: bool = True
 
 
+class LabelBody(BaseModel):
+    title: str
+
+
 class ResetBody(BaseModel):
     confirm: str
     keep_recordings: bool = True
@@ -1101,7 +1105,32 @@ def create_app(ctx) -> FastAPI:
     @app.get("/api/training")
     def training_list(camera: str | None = None, state: str = "all"):
         tr = ctx.training
-        return {"images": tr.list(camera, state), "stats": tr.stats(), "labels": tr.labels()}
+        return {"images": tr.list(camera, state), "stats": tr.stats(), "labels": tr.labels(), "label_info": tr.label_info()}
+
+    @app.get("/api/training/labels")
+    def training_labels():
+        return ctx.training.label_info()
+
+    @app.post("/api/training/labels")
+    def training_label_add(body: LabelBody):
+        try:
+            return ctx.training.add_label(body.title)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.put("/api/training/labels/{key}")
+    def training_label_rename(key: str, body: LabelBody):
+        try:
+            return ctx.training.rename_label(key, body.title)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
+    @app.delete("/api/training/labels/{key}")
+    def training_label_delete(key: str, move_to: str | None = None):
+        try:
+            return ctx.training.delete_label(key, move_to)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
 
     @app.post("/api/training/from-event/{eid}")
     async def training_from_event(eid: str):
