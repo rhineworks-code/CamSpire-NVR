@@ -86,7 +86,7 @@ try {
   if (new URLSearchParams(location.search).get('app') === 'android' || document.referrer.startsWith('android-app://de.rhineworks.camspire')) localStorage.setItem('camspire_app', 'android');
 } catch {}
 
-const state = { cams: [], counts: {}, stats: null, persons: [], page: null, eventsFilter: { camera: '', grp: '', person: '', q: '' }, alarm: null };
+const state = { cams: [], counts: {}, stats: null, persons: [], page: null, eventsFilter: { camera: '', grp: '', person: '', q: '' }, alarm: null, navSeq: 0 };
 const listeners = new Set();
 const faceToasted = new Set();
 const emit = (msg) => listeners.forEach((fn) => fn(msg));
@@ -617,11 +617,11 @@ pages.events = async () => {
     <div class="grid-events" id="evs"></div>
     <div style="text-align:center;margin-top:20px"><button class="btn" id="more" hidden>Ältere laden</button></div>`;
   $('#f-cam').value = f.camera; $('#f-person').value = f.person; $('#f-q').value = f.q;
-  const grid = $('#evs'); let oldest = null;
+  const grid = $('#evs'), moreBtn = $('#more'), qx = $('#f-qx'); let oldest = null;
   const q = () => new URLSearchParams(Object.entries({ camera: f.camera, grp: f.grp, person: f.person, protected: f.protected ? 1 : '', limit: 60 }).filter(([, v]) => v)).toString();
   $('#f-prot').onclick = () => { f.protected = !f.protected; $('#f-prot').classList.toggle('on', f.protected); load(); };
   const load = async (more = false) => {
-    $('#f-qx').hidden = !f.q;
+    qx.hidden = !f.q;
     if (f.q) {
       grid.innerHTML = '<div class="empty">Suche läuft …</div>';
       const r = await api(`/api/search?${new URLSearchParams(Object.entries({ q: f.q, camera: f.camera, grp: f.grp, limit: 120 }).filter(([, v]) => v))}`);
@@ -633,13 +633,13 @@ pages.events = async () => {
       if (evs.length) grid.append(head);
       if (!evs.length) grid.innerHTML = `<div class="empty">${ICON.empty}Nichts gefunden${r.enabled ? '' : ' – die Bildsuche ist nicht aktiv (Einstellungen → Erkennung), gesucht wurde nur nach Namen und Kennzeichen'}</div>`;
       evs.forEach((ev) => grid.append(eventCard(ev)));
-      $('#more').hidden = true;
+      moreBtn.hidden = true;
       return;
     }
     const evs = await api(`/api/events?${q()}${more && oldest ? `&before=${oldest}` : ''}`);
     renderEventCards(grid, evs, true, more);
     if (evs.length) oldest = evs[evs.length - 1].start_ts;
-    $('#more').hidden = evs.length < 60;
+    moreBtn.hidden = evs.length < 60;
   };
   $('#f-search').onsubmit = (e) => { e.preventDefault(); f.q = $('#f-q').value.trim(); $('#f-q').blur(); load(); };
   $('#f-q').oninput = (e) => { if (!e.target.value && f.q) { f.q = ''; load(); } };
@@ -786,8 +786,10 @@ pages.faces = async () => {
     if ($('#fc-on')) $('#fc-on').onclick = () => { state.settingsTab = 'faces'; };
     return; }
   const tab = state.facesTab || 'unknown';
+  const my = state.navSeq;
   await loadPersons();
   const clusters = await api('/api/faces/clusters');
+  if (my !== state.navSeq) return;   // Seite schon verlassen
   updateUnknownBadge(clusters.length);
   main.innerHTML = `
     <div class="page-head"><h1>Gesichter</h1>
@@ -1075,8 +1077,17 @@ async function route() {
   if (cleanup) { try { cleanup(); } catch {} cleanup = null; }
   if (!$('#modal').hidden) closeModal();
   state.page = page;
+  const seq = ++state.navSeq;   // jeder Seitenwechsel bekommt eine Nummer
   $$('.nav a').forEach((a) => a.classList.toggle('active', a.dataset.page === page));
-  try { cleanup = (await fn()) || null; } catch (e) { main.innerHTML = `<div class="empty">Fehler: ${esc(e.message)}</div>`; }
+  let res = null, err = null;
+  try { res = (await fn()) || null; } catch (e) { err = e; }
+  if (seq !== state.navSeq) {   // inzwischen wurde weitergeblättert: Ergebnis verwerfen, nichts anzeigen
+    if (typeof res === 'function') { try { res(); } catch {} }
+    if (err) console.debug('Seite verlassen, bevor sie fertig geladen war:', err.message);
+    return;
+  }
+  if (err) { main.innerHTML = `<div class="empty">Fehler: ${esc(err.message)}</div>`; console.error(err); }
+  cleanup = res;
   const qs = new URLSearchParams(location.hash.split('?')[1] || '');
   const ev = qs.get('ev');
   if (page === 'events' && ev) openEvent(ev).catch(() => toast('Ereignis nicht mehr vorhanden'));
