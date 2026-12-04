@@ -141,7 +141,9 @@ export async function settingsPage(helpers, editId = null) {
   if (me.is_admin) tabs.push(['users', 'Benutzer'], ['training', 'Trainingsdaten']);
   if (me.is_admin || me.perms.includes('system')) tabs.push(['system', 'System']);
   tabs.push(['look', 'Darstellung'], ['account', 'Mein Konto'], ['manual', 'Handbuch']);
+  const my = H.state.navSeq;
   if (canCfg) await load();
+  if (my !== H.state.navSeq) return;   // Seite schon verlassen, nicht die neue überschreiben
   if (H.state?.settingsTab) { S.tab = H.state.settingsTab; H.state.settingsTab = null; }
   if (H.state?.manualTarget != null) { S.tab = 'manual'; S.manualTarget = H.state.manualTarget; H.state.manualTarget = null; }
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
