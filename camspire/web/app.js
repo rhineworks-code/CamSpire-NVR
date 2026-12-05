@@ -531,6 +531,15 @@ function ptzPanel(el, cam) {
     if (st.error) msg(st.error, true);
     $('#ptz-home', el).hidden = !home;
   }).catch((e) => msg(e.message, true));
+  // Verfolgen-Status anzeigen (womit gerade verfolgt wird)
+  const poll = setInterval(async () => {
+    if (!el.isConnected) { clearInterval(poll); return; }
+    try {
+      const st = await api(base);
+      if (st.error) return msg(st.error, true);
+      msg(st.tracking ? `● Verfolgt ${st.source === 'Bewegung' ? 'per Bewegung' : 'erkanntes Objekt'}` : (st.notice || ''));
+    } catch { /* still */ }
+  }, 2000);
   let moving = null, repeat = null;
   const speed = () => Number($('#ptz-sp', el).value);
   const send = (v) => api(`${base}/move`, { method: 'POST', json: { pan: v[0] * speed(), tilt: v[1] * speed(), zoom: v[2] * speed() } }).then(() => msg('')).catch((e) => msg(e.message, true));

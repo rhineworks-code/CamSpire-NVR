@@ -109,7 +109,8 @@ export const MANUAL = [
       '<b>Haus-Symbol:</b> fährt zur Ausgangsposition.',
       '<b>Presets:</b> gespeicherte Positionen antippen, mit „＋ Preset“ die aktuelle Position unter einem Namen speichern.',
       '<b>Verfolgen:</b> schaltet das automatische Nachschwenken bei erkannten Personen an oder aus.')}
-    <p>Wer manuell steuert, pausiert das automatische Verfolgen für 15 Sekunden. Einrichtung siehe <a data-go="cameras#c-ptz">PTZ einrichten</a>.</p>
+    <p>Wer manuell steuert, pausiert das automatische Verfolgen für 15 Sekunden. Während des Verfolgens steht unter der Steuerung,
+    ob gerade ein erkanntes Objekt oder eine Bewegung verfolgt wird. Einrichtung siehe <a data-go="cameras#c-ptz">PTZ einrichten</a>.</p>
   ` },
   { id: 'bildaufbau', t: 'Wie schnell das Bild erscheint', k: 'schnellstart verzögerung latenz webrtc mse laden keyframe', h: `
     <p>Im Live-Raster nutzt CamSpire einen vorgewärmten <b>Schnellstart-Stream</b>: Der Substream wird auf der Grafikkarte
@@ -422,15 +423,23 @@ export const MANUAL = [
       'Adresse, Benutzer und Passwort leer lassen, dann werden sie aus der Stream-Adresse übernommen.',
       '<b>„Verbindung testen“</b>. Danach stehen die Presets zur Auswahl.')}
     ${FIELDS([
-      ['Automatisch verfolgen', 'die Kamera schwenkt erkannten Objekten nach'],
+      ['Automatisch verfolgen', 'hält ein sich bewegendes Objekt fließend in der Bildmitte (siehe unten)'],
+      ['Auch reine Bewegung verfolgen', 'folgt auch Bewegung, die die KI nicht als Objekt erkennt – hilft nachts, kann aber auch Ästen oder Schatten folgen'],
       ['Verfolgen', 'welche Objektarten verfolgt werden (Personen, Autos, Tiere)'],
       ['Ausgangsposition', 'Preset, zu dem die Kamera danach zurückfährt'],
       ['Zurück nach', 'Wartezeit, bevor sie zurückfährt'],
       ['Tempo', 'Schwenkgeschwindigkeit'],
       ['Richtung prüfen', 'die Kamera schwenkt kurz nach rechts und oben, CamSpire misst, ob die Richtungen stimmen'],
       ['Schwenken/Neigen umkehren', 'falls die Kamera bei „rechts“ nach links oder bei „hoch“ nach unten fährt (kopfüber montiert)'],
-      ['Bildverzögerung', 'Wartezeit nach jedem Schwenkschritt. Höher stellen, wenn die Kamera beim Verfolgen hin und her pendelt.'],
+      ['Bildverzögerung', 'Startwert, wie spät das Bild auf einen Schwenk-Befehl reagiert. Die echte Verzögerung lernt CamSpire beim Verfolgen selbst – nur ändern, wenn die Kamera anfangs stark pendelt.'],
     ])}
+    <h4>So funktioniert das Verfolgen</h4>
+    ${LIST('Erfasst wird ein Objekt der gewählten Art, das sich bewegt. Die Kamera regelt ihre Geschwindigkeit zehnmal pro Sekunde nach, damit es in der Mitte bleibt – ohne Ruckeln.',
+      'Die Bildverzögerung wird vorausberechnet: die Kamera fährt dorthin, wo das Objekt gleich sein wird. So hinkt sie nicht hinterher und pendelt nicht.',
+      'Verliert die KI das Objekt kurz (Dunkelheit, Gegenlicht, halb verdeckt), folgt CamSpire seiner Bewegung an der erwarteten Stelle weiter. Nachts reichen dafür auch schwächere KI-Treffer.',
+      'Tempo der Kamera, Verzögerung und Richtung lernt CamSpire beim Verfolgen selbst. In der Großansicht steht, ob gerade über die KI oder über die Bewegung verfolgt wird.',
+      'Bleibt das Objekt länger als etwa 2,5 Sekunden unauffindbar, stoppt die Kamera und fährt nach „Zurück nach“ zur Ausgangsposition.')}
+    ${TIP('Nachts hilft ausreichend IR-Licht und eine Erkennung auf dem Hauptstream. Folgt die Kamera nachts trotzdem kaum, „Auch reine Bewegung verfolgen“ einschalten und Bäume per Maske ausblenden.')}
     ${NOTE('Zonen, Linien und Masken beziehen sich auf das Bild. Bei schwenkenden Kameras gelten sie nur in der Ausgangsposition.')}
   ` },
   { id: 'c-aufnahme', t: 'Aufnahme und Live-Bild pro Kamera', k: 'aufnahmemodus kamera behalten tage schnellstart h264 umwandlung live transcode', h: `
