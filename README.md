@@ -580,6 +580,24 @@ CamSpire stellt jeden Stream per RTSP bereit – die Kamera wird dadurch nicht z
   `http://SERVER:5080/api/cameras/einfahrt/latest.jpg?boxes=0`
 * oder die *WebRTC Camera*-Karte mit `url: rtsp://SERVER:8554/einfahrt_sub`
 
+### Blueprint: Benachrichtigungen aufs Handy
+
+Fertige Automation-Vorlage (deutsch) für Meldungen über die Home-Assistant-App – mit Bild, Knöpfen und Filtern:
+
+[![Blueprint importieren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2Frhineworks-code%2FCamSpire-NVR%2Fblob%2Fmain%2Fblueprints%2Fautomation%2Fcamspire%2Fbenachrichtigungen.yaml)
+
+oder unter *Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren* die Adresse
+`https://github.com/rhineworks-code/CamSpire-NVR/blob/main/blueprints/automation/camspire/benachrichtigungen.yaml`.
+
+* **Filter:** Kameras, Objektarten (auch Klingel, Pakete, Geräusche, Sabotage), Zonen, Gesichter (nur Unbekannte/Bekannte,
+  bestimmte Personen nie), Scharf-Schalter, Anwesenheit, Zeitfenster, zusätzlicher Zustand, Pause zwischen Meldungen
+* **Meldung:** Titel und Text frei (Jinja mit `objekt`, `kamera_name`, `name`, `zonen_text`, `beschreibung`, `kennzeichen`,
+  `uhrzeit`), Schnappschuss oder Ausschnitt als Bild, Knöpfe *Clip ansehen*, *Live*, *Stumm schalten*
+* **Wird still ergänzt**, sobald Gesicht, Kennzeichen oder KI-Beschreibung da sind; wird eine ausgeschlossene Person erkannt,
+  verschwindet die Meldung wieder
+* **Handy:** Android-Kanal, Farbe, Gruppierung je Kamera; Klingel/Rauchmelder/Glasbruch als zeitkritisch (iPhone)
+* Benötigt MQTT und einen API-Token (für Bild und Clip auf dem Handy)
+
 ### Beispiel-Automation
 
 ```yaml

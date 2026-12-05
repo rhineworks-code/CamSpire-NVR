@@ -220,7 +220,8 @@ class Mqtt:
                     self._pub(f"{self.p}/{cam}/{k}", str(v), retain=True)
 
     def event(self, action: str, ev: dict) -> None:
-        self._pub(f"{self.p}/events", {"type": action, **ev})
+        cam = self.cfg.cameras.get(ev.get("camera") or "")
+        self._pub(f"{self.p}/events", {"type": action, **ev, "camera_name": cam.name if cam else ev.get("camera")})
 
     def face(self, cam: str, name: str, score: float, event_id: str) -> None:
         self._pub(f"{self.p}/{cam}/face", name, retain=True)

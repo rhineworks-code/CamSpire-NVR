@@ -173,6 +173,8 @@ class GenAi:
             self.ctx.hub.publish({"type": "event", "action": "end", "event": db.event_out(row)})
         if self.ctx.mqtt:
             self.ctx.mqtt.description(ev["camera"], text, ev)
+            if row:
+                self.ctx.mqtt.event("update", db.event_out(dict(row)))   # Automationen können die Meldung ergänzen
         push = getattr(self.ctx, "push", None)
         if push and self.cfg.push_update:
             push.describe(ev["id"], text)

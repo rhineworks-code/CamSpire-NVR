@@ -315,6 +315,7 @@ class EventManager:
         self.hub.publish({"type": "event", "action": "new", "event": {**p, "end_ts": None}})
         self.hub.publish({"type": "event", "action": "end", "event": p})
         if self.mqtt:
+            self.mqtt.event("new", {**p, "end_ts": None})   # wie normale Ereignisse: erst Start, dann Ende
             self.mqtt.event("end", p)
         if self.search and thumb:
             self.search.submit(p)

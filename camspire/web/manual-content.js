@@ -673,6 +673,22 @@ events: 6      # Vorschaubilder darunter (0 = aus)</pre>
     ${LIST('Stream: <code>rtsp://SERVER:8554/einfahrt</code> (Substream: <code>…/einfahrt_sub</code>)',
       'Standbild: <code>http://SERVER:5080/api/cameras/einfahrt/latest.jpg?boxes=0&amp;token=csp_…</code>')}
   ` },
+  { id: 'ha-blueprint', t: 'Blueprint: Benachrichtigungen aufs Handy', k: 'blueprint vorlage benachrichtigung companion app handy automation import home assistant', h: `
+    <p>Für Meldungen über die Home-Assistant-App gibt es eine fertige Vorlage. Import in Home Assistant unter
+    ${P('Einstellungen → Automationen & Szenen → Blueprints → Blueprint importieren')} mit der Adresse:</p>
+    <pre>https://github.com/rhineworks-code/CamSpire-NVR/blob/main/blueprints/automation/camspire/benachrichtigungen.yaml</pre>
+    ${STEPS('In CamSpire unter Mein Konto → API-Tokens einen Token erstellen (am besten für einen eigenen Benutzer nur mit „Ereignisse ansehen“ und „Download“).',
+      'Blueprint importieren und „Automation erstellen“.',
+      'Kamera-IDs eintragen (Einstellungen → Kameras → ID), Handys wählen, CamSpire-Adresse und Token eintragen.',
+      'Filter und Darstellung nach Wunsch einstellen, speichern.')}
+    ${FIELDS([
+      ['Was gemeldet wird', 'Objektarten, Zonen, Gesichter (nur Unbekannte/Bekannte, bestimmte Personen nie)'],
+      ['Wann', 'nur wenn ein Schalter an ist (z. B. scharf), nur wenn bestimmte Personen weg sind, Zeitfenster, zusätzlicher Zustand, Pause'],
+      ['Inhalt', 'Titel und Text frei (mit Platzhaltern wie <code>{{ name }}</code>, <code>{{ beschreibung }}</code>), Bild, Knöpfe „Clip ansehen“, „Live“, „Stumm schalten“'],
+      ['Ergänzen', 'Gesicht, Kennzeichen und KI-Beschreibung werden still nachgetragen; eine ausgeschlossene Person entfernt die Meldung wieder'],
+    ])}
+    ${TIP('Für verschiedene Wünsche einfach mehrere Automationen aus derselben Vorlage anlegen, z. B. eine für die Klingel (dringend, immer) und eine für Personen nachts.')}
+  ` },
   { id: 'ha-beispiel', t: 'Beispiel-Automationen', k: 'automation beispiel yaml klingel unbekannte person nachts', h: `
     <h4>Klingel aus Home Assistant an CamSpire</h4>
     <pre>triggers:
