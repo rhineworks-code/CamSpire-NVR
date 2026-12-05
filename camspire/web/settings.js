@@ -269,7 +269,7 @@ function newCamera(name = '') {
     doorbell: false, ptz: newPtz(), motion: { threshold: 25, min_area: 0.002 } };
 }
 function newPtz() {
-  return { enabled: false, host: '', port: 80, username: '', password: '', autotrack: false, track_objects: ['person'], home_preset: '', return_after: 20, speed: 0.5, invert_pan: false, invert_tilt: false, settle: 1.5 };
+  return { enabled: false, host: '', port: 80, username: '', password: '', autotrack: false, track_motion: false, track_objects: ['person'], home_preset: '', return_after: 20, speed: 0.5, invert_pan: false, invert_tilt: false, settle: 1.5 };
 }
 
 export function openCameraEditor(id, preset = null) {
@@ -336,7 +336,8 @@ export function openCameraEditor(id, preset = null) {
           ${row('Benutzer', text('ptz.username', 'leer = aus der Stream-Adresse', 'text', 'cam'))}
           ${row('Passwort', text('ptz.password', 'leer = aus der Stream-Adresse', 'password', 'cam'))}
           ${row('', '<button class="btn small" id="c-ptz-test">Verbindung testen</button> <span id="c-ptz-res"></span>')}
-          ${row('Automatisch verfolgen', toggle('ptz.autotrack', 'cam'), 'die Kamera schwenkt einer erkannten Person nach')}
+          ${row('Automatisch verfolgen', toggle('ptz.autotrack', 'cam'), 'hält ein sich bewegendes, erkanntes Objekt fließend in der Bildmitte. Tempo der Kamera und Bildverzögerung lernt CamSpire beim Verfolgen selbst.')}
+          ${row('Auch reine Bewegung verfolgen', toggle('ptz.track_motion', 'cam'), 'folgt auch Bewegung, die die KI nicht als Objekt erkennt – hilft nachts, kann aber auch Ästen oder Schatten folgen. Ohne diese Option bleibt ein einmal erkanntes Objekt trotzdem über seine Bewegung im Blick, wenn die KI es kurz verliert.')}
           ${row('Verfolgen', '<div id="c-ptz-objs"></div>')}
           ${row('Ausgangsposition', '<select id="c-ptz-home"><option value="">keine (bleibt stehen)</option></select>', 'Preset, zu dem die Kamera danach zurückfährt – erst „Verbindung testen“')}
           ${row('Zurück nach', range('ptz.return_after', 5, 300, 5, 's', 'cam'))}
@@ -344,7 +345,7 @@ export function openCameraEditor(id, preset = null) {
           ${row('Richtung', '<button class="btn small" id="c-ptz-cal">Richtung prüfen</button> <span id="c-ptz-calres" class="muted"></span>', 'Kamera schwenkt kurz nach rechts und oben – CamSpire misst am Bild, ob „rechts“ wirklich rechts ist (erst speichern)')}
           ${row('Schwenken umkehren', toggle('ptz.invert_pan', 'cam'), 'wenn die Kamera bei „rechts“ nach links fährt')}
           ${row('Neigen umkehren', toggle('ptz.invert_tilt', 'cam'), 'wenn die Kamera bei „hoch“ nach unten fährt (z. B. kopfüber montiert)')}
-          ${row('Bildverzögerung', range('ptz.settle', 0.5, 4, 0.25, 's', 'cam'), 'Wartezeit nach jedem Schwenk-Schritt – höher, wenn die Kamera beim Verfolgen hin und her pendelt')}
+          ${row('Bildverzögerung', range('ptz.settle', 0.5, 4, 0.25, 's', 'cam'), 'Startwert, wie spät das Bild nach einem Schwenk-Befehl reagiert. CamSpire misst die echte Verzögerung beim Verfolgen selbst – nur ändern, wenn die Kamera anfangs stark pendelt.')}
         </div>
       </section>
       <section><h3>Aufnahme</h3>

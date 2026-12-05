@@ -221,22 +221,28 @@ class CameraWorker:
             except Exception:
                 log.exception("[%s] Sabotage-Prüfung", self.cam.id)
         if not self.enabled or self.detector is None:
+            self._ptz_feed(frame, ts, None)
             if self.tracker.tracks:
                 ended, self.tracker.tracks = self.tracker.tracks, []
                 self.events.process(self.cam.id, [], ended, frame, ts)
             self.last_tracks = []
             return
         has_tracks = bool(self.tracker.tracks)
-        run = (self.motion_active or self.tracker.has_moving()
+        ptz_on = bool(self.ptz and self.ptz.autotrack)
+        run = (self.motion_active or self.tracker.has_moving() or (ptz_on and self.ptz.tracking)
                or (has_tracks and ts - last_detect > 10) or ts - last_detect > 30)
         if not run:
+            self._ptz_feed(frame, ts, None)
             if self.packages:               # Pakete auch in ruhigen Phasen prüfen (wurde eins weggenommen?)
                 self.packages.feed(self, frame, self.tracker.tracks, ts)
             return
         self._did_detect = True
         self._det_count += 1
-        dets = self.detector.detect(frame, self.min_score, self.labels)
-        dets = [d for d in dets if self._keep(d)]
+        # Beim Verfolgen auch schwächere Treffer holen: sie bestätigen ein schon verfolgtes Ziel (z. B. nachts)
+        from .ptz import WEAK
+        low = min(self.min_score, WEAK) if ptz_on else self.min_score
+        dets_all = self.detector.detect(frame, low, self.labels)
+        dets = [d for d in dets_all if d.score >= self.min_score and self._keep(d)]
         tracks, ended = self.tracker.update(dets, ts)
         for t in tracks:
             cx, by = float((t.box[0] + t.box[2]) / 2), float(t.box[3])
@@ -256,14 +262,12 @@ class CameraWorker:
             t.eligible = ((not self.cam.require_zone) or bool(t.zones) or bool(t.lines)) and \
                          ((not self.cfg.objects.require_movement) or t.moved)
         self.events.process(self.cam.id, tracks, ended, frame, ts)
-        if self.ptz and self.ptz.autotrack:
+        if ptz_on:
+            H, W = frame.shape[:2]
+            strong = {id(d) for d in dets}
             want = set(self.cam.ptz.track_objects or ["person"])
-            cands = [t for t in tracks if t.confirmed and t.misses == 0 and t.label in want and not t.stationary
-                     and (t.moved or not self.cfg.objects.require_movement)]
-            if cands:
-                best = max(cands, key=lambda t: (t.box[2] - t.box[0]) * (t.box[3] - t.box[1]))
-                H, W = frame.shape[:2]
-                self.ptz.track(best.box, W, H, ts, frame)
+            self._ptz_feed(frame, ts, [(d.label, (d.box[0] / W, d.box[1] / H, d.box[2] / W, d.box[3] / H), float(d.score), id(d) in strong)
+                                       for d in dets_all if d.label in want and (id(d) in strong or self._keep(d, any_score=True))])
         if self.packages:
             self.packages.feed(self, frame, tracks, ts)
         self.last_tracks = [(t.label, t.group, t.box, t.score, t.id, t.stationary, t.confirmed,
@@ -299,9 +303,16 @@ class CameraWorker:
         objs = self.cam.zones[zone].objects
         return not objs or label in objs
 
-    def _keep(self, d: Detection) -> bool:
+    def _ptz_feed(self, frame: np.ndarray, ts: float, dets: list | None) -> None:
+        if self.ptz and self.ptz.autotrack:
+            try:
+                self.ptz.feed(frame, ts, dets)
+            except Exception:
+                log.exception("[%s] PTZ-Verfolgen", self.cam.id)
+
+    def _keep(self, d: Detection, any_score: bool = False) -> bool:
         f = self.cfg.objects.filter_for(d.label)
-        if d.score < f.min_score or not (f.min_area <= d.area <= f.max_area):
+        if (not any_score and d.score < f.min_score) or not (f.min_area <= d.area <= f.max_area):
             return False
         if self.masks_px:
             cx, by = float((d.box[0] + d.box[2]) / 2), float(d.box[3])
