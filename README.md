@@ -393,6 +393,11 @@ ist. Optional folgt die Kamera auch reiner Bewegung ohne erkanntes Objekt (*Auch
 Viele günstige Kameras (z. B. CamHi/SV3C) haben vertauschte Richtungen: im Kamera-Editor unter PTZ einmal
 **„Richtung prüfen“** und speichern.
 
+**Sicherungen:** Jeder Fahrbefehl trägt eine Zeitbegrenzung (die Kamera stoppt nach 1,5 s selbst, falls ein Stopp
+verloren geht), Befehle werden gedrosselt (höchstens ~2,5 pro Sekunde – manche Kameras sperren sonst die Anmeldung),
+ein Stopp wird bis zu viermal wiederholt. Lehnt die Kamera Befehle ab, fährt sie zu lange in eine Richtung oder
+scheint sie falsch herum zu reagieren, hält CamSpire sofort an und pausiert das Verfolgen.
+
 
 Im Kamera-Editor **„PTZ über ONVIF“** einschalten und den ONVIF-Port eintragen (oft 80, 8000, 8080, bei Tapo 2020).
 Adresse und Zugangsdaten kommen aus der Stream-Adresse, wenn die Felder leer bleiben. Mit **„Verbindung testen“** prüfen.

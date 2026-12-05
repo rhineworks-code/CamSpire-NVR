@@ -18,6 +18,9 @@ LOST = 2.5            # s ohne Bestätigung (KI oder Bewegung) -> Ziel verloren
 T_CORR = 0.9          # s – in dieser Zeit soll eine Abweichung ausgeglichen sein
 G0 = 0.6              # Startwert: Bildanteil pro Sekunde bei Geschwindigkeit 1 (wird gelernt)
 WEAK = 0.25           # Mindest-Sicherheit, um ein schon verfolgtes Ziel weiter zu bestätigen
+CMD_GAP = 0.4         # s Mindestabstand zwischen Fahrbefehlen (günstige Kameras sperren sonst die Anmeldung)
+CMD_TIMEOUT = 1.5     # s – die Kamera stoppt nach dieser Zeit selbst, falls ein Stopp verloren geht
+MAX_RUN = 8.0         # s ununterbrochen in dieselbe Richtung -> Notstopp (Ziel wird nicht erreicht)
 MANUAL_HOLD = 15.0    # nach manueller Bedienung pausiert das Verfolgen so lange
 REFRESH = 3.0         # manuelle Bewegung ohne Auffrischung -> Stopp (falls „Loslassen“ verloren geht)
 
@@ -68,6 +71,7 @@ class PtzController:
         self._start: list = [None, None]        # Start einer Bewegung zum Messen der Verzögerung
         self._quiet_until = 0.0                 # nach Preset-Fahrten: Bilder kurz ignorieren
         self.source: str | None = None
+        self._run_since: list = [None, None]
         self.notice: str | None = None
         threading.Thread(target=self._loop, name=f"ptz-{cam.id}", daemon=True).start()
 
@@ -124,7 +128,7 @@ class PtzController:
         self._manual_ts = time.time()
         self._manual_vel = (pan, tilt, zoom)
         mp, mt = self._map(pan, tilt)
-        self._do(lambda c: c.move(mp, mt, zoom))
+        self._do(lambda c: c.move(mp, mt, zoom, REFRESH))   # stoppt selbst, falls „Loslassen“ verloren geht
         self._at_home = False
 
     def stop(self) -> None:
@@ -292,16 +296,11 @@ class PtzController:
             g = rate / c
             if g < -0.05:
                 self._wrong[axis] += 1
-                if self._wrong[axis] >= 3:
+                if self._wrong[axis] >= 4:
                     name = "Schwenken" if axis == 0 else "Neigen"
-                    if axis == 0:
-                        self._flip_pan = not self._flip_pan
-                    else:
-                        self._flip_tilt = not self._flip_tilt
                     self._wrong[axis] = 0
-                    self.notice = (f"{name}: Kamera reagierte falsch herum – Richtung automatisch umgekehrt. "
-                                   "Bitte im Kamera-Editor „Richtung prüfen“ ausführen und speichern.")
-                    log.warning("[%s] PTZ %s falsch herum – Richtung umgekehrt", self.cam_id, name)
+                    self._safety(f"{name}: Kamera fuhr scheinbar falsch herum – Verfolgen pausiert. "
+                                 "Bitte im Kamera-Editor „Richtung prüfen“ ausführen und speichern.", 120)
                 continue
             self._wrong[axis] = 0
             self._G[axis] = max(0.05, min(3.0, self._G[axis] * 0.75 + g * 0.25))
@@ -417,15 +416,46 @@ class PtzController:
             c = 0.06 if c > 0 else -0.06                  # manche Kameras bewegen sich darunter gar nicht
         return round(c / 0.02) * 0.02
 
+    def _safety(self, msg: str, pause: float) -> None:
+        """Sofort anhalten (mehrfach versuchen) und Verfolgen pausieren."""
+        self.notice = msg
+        self._pause_until = time.time() + pause
+        log.warning("[%s] PTZ: %s", self.cam_id, msg)
+        self._stop_hard()
+
+    def _stop_hard(self) -> None:
+        now = time.time()
+        self._cmd, self._cmd_ts, self._mov = (0.0, 0.0), now, [False, False]
+        self._hist.append((now, 0.0, 0.0))
+        self._run_since = [None, None]
+        for i in range(4):
+            try:
+                self._do(lambda c: c.stop())
+                return
+            except Exception:
+                time.sleep(0.4 * (i + 1))
+        log.error("[%s] PTZ: Stopp-Befehl kommt nicht an – Kamera hält über die Zeitbegrenzung an", self.cam_id)
+
     def _command(self, cx: float, cy: float, now: float) -> None:
         last = self._cmd
         if (cx, cy) == last and (cx, cy) == (0.0, 0.0):
             return
+        # Laufzeit-Wächter: zu lange ununterbrochen in dieselbe Richtung -> Notstopp
+        for axis, v in enumerate((cx, cy)):
+            rs = self._run_since[axis]
+            if v == 0.0 or rs is None or (rs[1] > 0) != (v > 0):
+                self._run_since[axis] = (now, v) if v else None
+            elif now - rs[0] > MAX_RUN:
+                return self._safety("Kamera fuhr zu lange in dieselbe Richtung, ohne das Ziel zu erreichen – "
+                                    "Verfolgen 30 s pausiert. Ggf. „Richtung prüfen“ ausführen.", 30)
         if (cx, cy) == (0.0, 0.0):
             self._do(lambda c: c.stop())
-        elif abs(cx - last[0]) > 0.03 or abs(cy - last[1]) > 0.03 or now - self._cmd_ts > 1.0:
+        elif now - self._cmd_ts < CMD_GAP:
+            return                                          # drosseln: höchstens ~2,5 Befehle pro Sekunde
+        elif (abs(cx - last[0]) > 0.08 or abs(cy - last[1]) > 0.08 or (cx > 0) != (last[0] > 0) or (cy > 0) != (last[1] > 0)
+              or now - self._cmd_ts > CMD_TIMEOUT * 0.6):
             mp, mt = self._map(cx, -cy)                     # Neigen: positiv nach oben
-            self._do(lambda c: c.move(mp, mt, 0.0))
+            self._do(lambda c: c.move(mp, mt, 0.0, CMD_TIMEOUT))
         else:
             return
         ix, iy = self._integral(now - self._tau - 1.0, now)
@@ -454,8 +484,11 @@ class PtzController:
                 if not self.autotrack or now < self._manual_until or now < self._pause_until:
                     self.tracking = False
                     if self._cmd != (0.0, 0.0):
-                        self._cmd = (0.0, 0.0)
-                        self._hist.append((now, 0.0, 0.0))
+                        if now < self._manual_until:        # Hand übernimmt: deren Befehle gelten, kein Stopp dazwischen
+                            self._cmd = (0.0, 0.0)
+                            self._hist.append((now, 0.0, 0.0))
+                        else:
+                            self._stop_hard()               # Verfolgen aus/pausiert: wirklich anhalten
                     with self._tlock:
                         self._tgt = None
                     continue
@@ -484,11 +517,13 @@ class PtzController:
                     self._at_home = True
                     self._quiet_until = time.time() + 4
                     log.info("[%s] PTZ zurück zur Ausgangsposition", self.cam_id)
-            except OnvifError:
-                self._cmd = (0.0, 0.0)
+            except OnvifError as e:
+                if self._cmd != (0.0, 0.0) or self.tracking:
+                    self._safety(f"Kamera lehnt Befehle ab ({e}) – Verfolgen 60 s pausiert", 60)
                 time.sleep(2)
             except Exception:
                 log.exception("[%s] PTZ", self.cam_id)
+                self._stop_hard()
                 time.sleep(2)
 
     # ------------------------------------------------------------------ Richtung prüfen (Bildvergleich)
@@ -514,12 +549,12 @@ class PtzController:
         out: dict = {}
         for axis, vel in (("pan", (0.5, 0.0)), ("tilt", (0.0, 0.5))):
             a = shot()
-            self._do(lambda c: c.move(vel[0], vel[1], 0.0))      # bewusst OHNE Umkehr: echte Kamerarichtung messen
+            self._do(lambda c: c.move(vel[0], vel[1], 0.0, 2.0))      # bewusst OHNE Umkehr: echte Kamerarichtung messen
             time.sleep(0.5)
             self._do(lambda c: c.stop())
             b = shot()
             (dx, dy), resp = cv2.phaseCorrelate(a, b, win)
-            self._do(lambda c: c.move(-vel[0], -vel[1], 0.0))    # zurück
+            self._do(lambda c: c.move(-vel[0], -vel[1], 0.0, 2.0))    # zurück
             time.sleep(0.5)
             self._do(lambda c: c.stop())
             shift = dx if axis == "pan" else dy

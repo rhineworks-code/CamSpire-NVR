@@ -62,6 +62,7 @@ class Onvif:
         self.offset = timedelta(0)
         self.http = httpx.Client(timeout=timeout)
         self.info: dict = {}
+        self.timeout_ok: bool | None = None    # versteht die Kamera die Zeitbegrenzung bei ContinuousMove?
 
     # ------------------------------------------------------------------ SOAP
     def _header(self) -> str:
@@ -148,7 +149,8 @@ class Onvif:
             self.connect()
 
     # ------------------------------------------------------------------ PTZ
-    def move(self, pan: float = 0.0, tilt: float = 0.0, zoom: float = 0.0) -> None:
+    def move(self, pan: float = 0.0, tilt: float = 0.0, zoom: float = 0.0, timeout: float | None = None) -> None:
+        """Dauerbewegung. Mit timeout stoppt die Kamera nach so vielen Sekunden selbst – Sicherung, falls ein Stopp verloren geht."""
         self._need()
         vel = ""
         if pan or tilt:
@@ -157,8 +159,18 @@ class Onvif:
             vel += f'<tt:Zoom x="{_f(zoom)}"/>'
         if not vel:
             return self.stop()
-        self.call(self.ptz_url, f"<tptz:ContinuousMove><tptz:ProfileToken>{self.profile}</tptz:ProfileToken>"
-                                f"<tptz:Velocity>{vel}</tptz:Velocity></tptz:ContinuousMove>")
+        tmo = f"<tptz:Timeout>PT{timeout:.1f}S</tptz:Timeout>" if timeout and self.timeout_ok is not False else ""
+        body = (f"<tptz:ContinuousMove><tptz:ProfileToken>{self.profile}</tptz:ProfileToken>"
+                f"<tptz:Velocity>{vel}</tptz:Velocity>{tmo}</tptz:ContinuousMove>")
+        try:
+            self.call(self.ptz_url, body)
+            if tmo:
+                self.timeout_ok = True
+        except OnvifError as e:
+            if not tmo or self.timeout_ok or "Anmeldung" in str(e) or "erreichbar" in str(e):
+                raise
+            self.timeout_ok = False          # Kamera kennt keine Zeitbegrenzung -> ohne erneut senden
+            self.call(self.ptz_url, body.replace(tmo, ""))
 
     def stop(self) -> None:
         self._need()
