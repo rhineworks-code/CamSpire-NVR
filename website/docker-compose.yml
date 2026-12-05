@@ -1,0 +1,18 @@
+# CamSpire-Webseite
+#   Start:   docker compose up -d
+#   Update:  docker compose pull && docker compose up -d
+# Danach die Domain im Reverse-Proxy auf http://<server>:8088 zeigen lassen
+# und einmalig https://deine-domain.de/admin/ aufrufen, um den Zugang anzulegen.
+services:
+  camspire-web:
+    image: ghcr.io/rhineworks-code/camspire-website:latest
+    build: .
+    container_name: camspire-web
+    restart: unless-stopped
+    ports:
+      - "8088:80"
+    environment:
+      - TZ=Europe/Berlin
+    volumes:
+      - ./data:/var/www/html/data        # Inhalte, Zugang, Sicherungen
+      - ./uploads:/var/www/html/uploads  # hochgeladene Bilder
