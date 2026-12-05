@@ -679,7 +679,7 @@ events: 6      # Vorschaubilder darunter (0 = aus)</pre>
     <pre>https://github.com/rhineworks-code/CamSpire-NVR/blob/main/blueprints/automation/camspire/benachrichtigungen.yaml</pre>
     ${STEPS('In CamSpire unter Mein Konto → API-Tokens einen Token erstellen (am besten für einen eigenen Benutzer nur mit „Ereignisse ansehen“ und „Download“).',
       'Blueprint importieren und „Automation erstellen“.',
-      'Kamera-IDs eintragen (Einstellungen → Kameras → ID), Handys wählen, CamSpire-Adresse und Token eintragen.',
+      'Kameras aus der Liste wählen (Kameras der CamSpire-Integration), Handys wählen, CamSpire-Adresse und Token eintragen. Zonen und Personennamen werden mit Komma getrennt eingetragen.',
       'Filter und Darstellung nach Wunsch einstellen, speichern.')}
     ${FIELDS([
       ['Was gemeldet wird', 'Objektarten, Zonen, Gesichter (nur Unbekannte/Bekannte, bestimmte Personen nie)'],

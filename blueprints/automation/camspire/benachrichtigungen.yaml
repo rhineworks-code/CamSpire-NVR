@@ -22,14 +22,21 @@ blueprint:
       input:
         kameras:
           name: Kameras
-          description: >-
-            ID der Kamera(s) wie in CamSpire unter Einstellungen → Kameras → ID (z. B. haustuer, hoftor).
-            Eintippen und mit Enter bestätigen. Mehrere möglich.
+          description: Eine oder mehrere Kameras der CamSpire-Integration.
+          default: []
           selector:
-            select:
+            entity:
+              domain: camera
+              integration: camspire
               multiple: true
-              custom_value: true
-              options: []
+        kamera_ids:
+          name: Kamera-IDs (nur ohne CamSpire-Integration)
+          description: >-
+            Nur nötig, wenn die CamSpire-Integration nicht installiert ist: IDs wie in CamSpire unter
+            Einstellungen → Kameras → ID, mit Komma getrennt (z. B. haustuer, hoftor).
+          default: ""
+          selector:
+            text: {}
         geraete:
           name: Handys / Tablets
           description: Geräte mit der Home-Assistant-App, die benachrichtigt werden.
@@ -95,14 +102,11 @@ blueprint:
         zonen:
           name: Nur in diesen Zonen
           description: >-
-            Namen der Zonen wie in CamSpire (z. B. einfahrt). Gemeldet wird erst, wenn das Objekt eine davon betritt.
-            Leer = überall.
-          default: []
+            Namen der Zonen wie in CamSpire, mit Komma getrennt (z. B. einfahrt, tor). Gemeldet wird erst, wenn das
+            Objekt eine davon betritt. Leer = überall.
+          default: ""
           selector:
-            select:
-              multiple: true
-              custom_value: true
-              options: []
+            text: {}
         gesichter:
           name: Personen nach Gesicht
           default: alle
@@ -118,14 +122,11 @@ blueprint:
         ausgeschlossen:
           name: Diese Personen nie melden
           description: >-
-            Namen wie unter Gesichter in CamSpire (z. B. Alex). Wird eine davon erkannt, kommt keine Meldung –
-            war sie schon da, wird sie wieder entfernt.
-          default: []
+            Namen wie unter Gesichter in CamSpire, mit Komma getrennt (z. B. Alex, Melanie). Wird eine davon erkannt,
+            kommt keine Meldung – war sie schon da, wird sie wieder entfernt.
+          default: ""
           selector:
-            select:
-              multiple: true
-              custom_value: true
-              options: []
+            text: {}
 
     bedingungen:
       name: Wann gemeldet wird
@@ -172,12 +173,10 @@ blueprint:
             entity: {}
         zustand_werte:
           name: Erlaubte Zustände
-          default: []
+          description: Mit Komma getrennt, z. B. on, home
+          default: ""
           selector:
-            select:
-              multiple: true
-              custom_value: true
-              options: []
+            text: {}
         pause:
           name: Pause zwischen Meldungen
           description: Nach einer Meldung so lange keine neue von dieser Automation. 0 = aus.
@@ -347,12 +346,19 @@ triggers:
     id: stumm
 
 variables:
-  kameras: !input kameras
+  kamera_entitaeten: !input kameras
+  kamera_ids_text: !input kamera_ids
+  kameras: >-
+    {% set ns = namespace(l=[]) %}
+    {% for e in kamera_entitaeten %}{% set i = state_attr(e, 'camspire_id') %}{% if i %}{% set ns.l = ns.l + [i] %}{% endif %}{% endfor %}
+    {% for i in kamera_ids_text.split(',') %}{% if i | trim %}{% set ns.l = ns.l + [i | trim | lower] %}{% endif %}{% endfor %}
+    {{ ns.l }}
   arten: !input arten
   scharf_entitaet: !input scharf_entitaet
   anwesenheit: !input anwesenheit
   zustand_entitaet: !input zustand_entitaet
-  zustand_werte: !input zustand_werte
+  zustand_werte_text: !input zustand_werte
+  zustand_werte: "{{ zustand_werte_text.split(',') | map('trim') | reject('eq', '') | list }}"
   pause: !input pause
   stumm_aktion: "CAMSPIRE_STUMM_{{ this.entity_id | replace('automation.', '') }}"
   ev: "{{ trigger.payload_json if trigger.id == 'ereignis' else {} }}"
@@ -421,9 +427,11 @@ actions:
       notify_dienst: !input notify_dienst
       adresse_roh: !input adresse
       token: !input token
-      zonen_filter: !input zonen
+      zonen_text_in: !input zonen
+      zonen_filter: "{{ zonen_text_in.split(',') | map('trim') | reject('eq', '') | list }}"
       gesichter: !input gesichter
-      ausgeschlossen: !input ausgeschlossen
+      ausgeschlossen_text: !input ausgeschlossen
+      ausgeschlossen: "{{ ausgeschlossen_text.lower().split(',') | map('trim') | reject('eq', '') | list }}"
       anhang: !input anhang
       aktualisieren: !input aktualisieren
       beschreibung_abwarten: !input beschreibung_abwarten
@@ -485,7 +493,7 @@ actions:
             beschreibung: "{{ aktuell.description | default('', true) }}"
             uhrzeit: "{{ as_timestamp(now()) | timestamp_custom('%H:%M') if not aktuell.start_ts else aktuell.start_ts | timestamp_custom('%H:%M') }}"
             zone_ok: "{{ not zonen_filter or (zonen_liste | select('in', zonen_filter) | list | count > 0) }}"
-            ist_ausgeschlossen: "{{ name != '' and name in ausgeschlossen or (gesichter == 'unbekannt' and name != '') }}"
+            ist_ausgeschlossen: "{{ name != '' and name | lower in ausgeschlossen or (gesichter == 'unbekannt' and name != '') }}"
             gesicht_ok: "{{ aktuell.grp != 'person' or gesichter != 'bekannt' or name != '' }}"
             neue_signatur: "{{ [name, kennzeichen, beschreibung, zonen_text] | join('|') }}"
             bild_pfad: "{{ aktuell.thumb if anhang == 'thumb' and aktuell.thumb else aktuell.snapshot }}"
