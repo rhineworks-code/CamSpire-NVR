@@ -622,6 +622,12 @@ action:
         image: "/api/camera_proxy/camera.camspire_einfahrt_letzte_person"
 ```
 
+## Webseite
+
+Im Ordner [`website/`](website/) liegt eine fertige, responsive Produktseite für CamSpire (Deutsch/Englisch, mit
+Animationen und Bildschirmfotos) samt **Adminbereich** zum Bearbeiten aller Inhalte. Sie läuft auf jedem
+PHP-Webspace ohne Datenbank – Details und Hochladen siehe [`website/README.md`](website/README.md).
+
 ## Aufbau
 
 ```
