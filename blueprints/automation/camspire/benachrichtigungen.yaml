@@ -1,0 +1,586 @@
+blueprint:
+  name: CamSpire – Benachrichtigungen
+  description: >-
+    Schickt Benachrichtigungen an die Home-Assistant-App, wenn CamSpire etwas erkennt – mit Bild, Knöpfen
+    („Clip ansehen“, „Live“, „Stumm schalten“) und vielen Filtern: Kameras, Objektarten, Zonen, Gesichter,
+    Zeitfenster, Anwesenheit, Scharf-Schalter und Pause zwischen Meldungen.
+
+    Die Meldung wird still ergänzt, sobald CamSpire mehr weiß (erkanntes Gesicht, Kennzeichen, KI-Beschreibung).
+    Wird später eine ausgeschlossene Person erkannt, verschwindet die Meldung wieder.
+
+    Voraussetzung: CamSpire ist per MQTT mit Home Assistant verbunden (Einstellungen → Home Assistant) und
+    du hast unter Mein Konto → API-Tokens einen Token erstellt, damit das Handy Bilder laden kann.
+  domain: automation
+  author: CamSpire
+  source_url: https://github.com/rhineworks-code/CamSpire-NVR/blob/main/blueprints/automation/camspire/benachrichtigungen.yaml
+  homeassistant:
+    min_version: "2025.4.0"
+  input:
+    grundlagen:
+      name: Kameras & Empfänger
+      icon: mdi:cctv
+      input:
+        kameras:
+          name: Kameras
+          description: >-
+            ID der Kamera(s) wie in CamSpire unter Einstellungen → Kameras → ID (z. B. haustuer, hoftor).
+            Eintippen und mit Enter bestätigen. Mehrere möglich.
+          selector:
+            select:
+              multiple: true
+              custom_value: true
+              options: []
+        geraete:
+          name: Handys / Tablets
+          description: Geräte mit der Home-Assistant-App, die benachrichtigt werden.
+          default: []
+          selector:
+            device:
+              integration: mobile_app
+              multiple: true
+        notify_dienst:
+          name: Zusätzlicher Benachrichtigungsdienst (optional)
+          description: Zum Beispiel eine Benachrichtigungsgruppe wie notify.familie. Leer lassen, wenn nicht benötigt.
+          default: ""
+          selector:
+            text: {}
+        adresse:
+          name: CamSpire-Adresse
+          description: >-
+            Adresse, unter der das Handy CamSpire erreicht – auch von unterwegs, z. B. https://camspire.meine-domain.de
+            (ohne / am Ende).
+          selector:
+            text:
+              type: url
+        token:
+          name: API-Token
+          description: >-
+            CamSpire → Mein Konto → API-Tokens → „Token erstellen“ (beginnt mit csp_). Damit lädt das Handy Bild und Clip.
+            Tipp: einen eigenen Benutzer nur mit den Rechten „Ereignisse ansehen“ und „Download“ anlegen und dessen Token nehmen.
+          selector:
+            text:
+              type: password
+        mqtt_thema:
+          name: MQTT-Thema
+          description: Nur ändern, wenn in CamSpire ein anderes Topic-Präfix eingestellt ist.
+          default: camspire/events
+          selector:
+            text: {}
+
+    filter:
+      name: Was gemeldet wird
+      icon: mdi:filter-variant
+      input:
+        arten:
+          name: Objektarten
+          default: [person, vehicle, animal, package, doorbell, sound, tamper]
+          selector:
+            select:
+              multiple: true
+              options:
+                - label: Personen
+                  value: person
+                - label: Fahrzeuge
+                  value: vehicle
+                - label: Tiere
+                  value: animal
+                - label: Pakete
+                  value: package
+                - label: Türklingel
+                  value: doorbell
+                - label: Geräusche (Glasbruch, Rauchmelder …)
+                  value: sound
+                - label: Sabotage (Kamera verdeckt, verdreht, offline)
+                  value: tamper
+        zonen:
+          name: Nur in diesen Zonen
+          description: >-
+            Namen der Zonen wie in CamSpire (z. B. einfahrt). Gemeldet wird erst, wenn das Objekt eine davon betritt.
+            Leer = überall.
+          default: []
+          selector:
+            select:
+              multiple: true
+              custom_value: true
+              options: []
+        gesichter:
+          name: Personen nach Gesicht
+          default: alle
+          selector:
+            select:
+              options:
+                - label: Alle Personen melden
+                  value: alle
+                - label: Nur Unbekannte melden
+                  value: unbekannt
+                - label: Nur Bekannte melden
+                  value: bekannt
+        ausgeschlossen:
+          name: Diese Personen nie melden
+          description: >-
+            Namen wie unter Gesichter in CamSpire (z. B. Alex). Wird eine davon erkannt, kommt keine Meldung –
+            war sie schon da, wird sie wieder entfernt.
+          default: []
+          selector:
+            select:
+              multiple: true
+              custom_value: true
+              options: []
+
+    bedingungen:
+      name: Wann gemeldet wird
+      icon: mdi:clock-check-outline
+      collapsed: true
+      input:
+        scharf_entitaet:
+          name: Nur wenn eingeschaltet
+          description: >-
+            Optional: nur melden, wenn dieser Schalter an ist – z. B. switch.camspire_nvr_scharf oder ein eigener Helfer.
+          default: ""
+          selector:
+            entity:
+              domain: [switch, input_boolean, binary_sensor, alarm_control_panel]
+        anwesenheit:
+          name: Nur wenn diese Personen weg sind
+          description: Optional. Gemeldet wird nur, wenn keine der gewählten Personen zu Hause ist.
+          default: []
+          selector:
+            entity:
+              domain: [person, device_tracker, binary_sensor]
+              multiple: true
+        zeitfenster_aktiv:
+          name: Zeitfenster verwenden
+          default: false
+          selector:
+            boolean: {}
+        zeit_von:
+          name: Melden ab
+          default: "22:00:00"
+          selector:
+            time: {}
+        zeit_bis:
+          name: Melden bis
+          description: Über Mitternacht geht, z. B. 22:00 bis 06:00.
+          default: "06:00:00"
+          selector:
+            time: {}
+        zustand_entitaet:
+          name: Zusätzlicher Zustand (optional)
+          description: Nur melden, wenn diese Entität einen der folgenden Zustände hat.
+          default: ""
+          selector:
+            entity: {}
+        zustand_werte:
+          name: Erlaubte Zustände
+          default: []
+          selector:
+            select:
+              multiple: true
+              custom_value: true
+              options: []
+        pause:
+          name: Pause zwischen Meldungen
+          description: Nach einer Meldung so lange keine neue von dieser Automation. 0 = aus.
+          default: 0
+          selector:
+            number:
+              min: 0
+              max: 3600
+              step: 10
+              unit_of_measurement: s
+              mode: slider
+        stumm_minuten:
+          name: „Stumm“-Knopf schaltet ab für
+          default: 30
+          selector:
+            number:
+              min: 5
+              max: 720
+              step: 5
+              unit_of_measurement: min
+
+    meldung:
+      name: Inhalt der Meldung
+      icon: mdi:message-text-outline
+      collapsed: true
+      input:
+        titel:
+          name: Titel
+          description: >-
+            Jinja erlaubt. Verfügbar: objekt, kamera_name, name, zonen_text, beschreibung, kennzeichen, uhrzeit,
+            ereignis (alle Daten von CamSpire).
+          default: "{{ (name ~ ' – ') if name else (objekt ~ ' – ') }}{{ kamera_name }}"
+          selector:
+            text: {}
+        text:
+          name: Text
+          default: >-
+            {% if beschreibung %}{{ beschreibung }}{% elif name %}{{ name }} erkannt{% else %}{{ objekt }} erkannt{% endif %}{% if zonen_text %} · {{ zonen_text }}{% endif %}{% if kennzeichen %} · {{ kennzeichen }}{% endif %} · {{ uhrzeit }} Uhr
+          selector:
+            text:
+              multiline: true
+        anhang:
+          name: Bild in der Meldung
+          default: snapshot
+          selector:
+            select:
+              options:
+                - label: Ganzes Bild (Schnappschuss)
+                  value: snapshot
+                - label: Ausschnitt um das Objekt
+                  value: thumb
+                - label: Kein Bild
+                  value: keins
+        aktualisieren:
+          name: Meldung still ergänzen
+          description: Kommen Gesicht, Kennzeichen oder KI-Beschreibung später, wird die Meldung ohne erneuten Ton aktualisiert.
+          default: true
+          selector:
+            boolean: {}
+        beschreibung_abwarten:
+          name: Auf die KI-Beschreibung warten
+          description: Nach dem Ende des Ereignisses bis zu 90 Sekunden auf die KI-Beschreibung warten und die Meldung damit ergänzen.
+          default: true
+          selector:
+            boolean: {}
+        knoepfe:
+          name: Knöpfe
+          default: [clip, live, stumm]
+          selector:
+            select:
+              multiple: true
+              options:
+                - label: Clip ansehen
+                  value: clip
+                - label: Live
+                  value: live
+                - label: Stumm schalten
+                  value: stumm
+        tippen:
+          name: Antippen öffnet
+          default: ereignis
+          selector:
+            select:
+              options:
+                - label: Das Ereignis in CamSpire
+                  value: ereignis
+                - label: Das Live-Bild der Kamera
+                  value: live
+                - label: Nichts
+                  value: nichts
+
+    handy:
+      name: Ton & Darstellung
+      icon: mdi:cellphone-sound
+      collapsed: true
+      input:
+        dringend:
+          name: Klingel, Rauchmelder und Glasbruch dringend melden
+          description: iPhone „Zeitkritisch“ (kommt auch im Fokus-Modus), Android hohe Priorität.
+          default: true
+          selector:
+            boolean: {}
+        alle_dringend:
+          name: Alle Meldungen dringend
+          default: false
+          selector:
+            boolean: {}
+        kanal:
+          name: Android-Kanal
+          description: Eigener Kanal → Ton und Vibration lassen sich in Android dafür getrennt einstellen.
+          default: CamSpire
+          selector:
+            text: {}
+        ton_ios:
+          name: iPhone-Ton
+          default: default
+          selector:
+            text: {}
+        farbe:
+          name: Farbe (Android)
+          default: "#22e6dc"
+          selector:
+            text: {}
+        gruppieren:
+          name: Meldungen pro Kamera gruppieren
+          default: true
+          selector:
+            boolean: {}
+        dauer_max:
+          name: Ereignis höchstens verfolgen
+          description: So lange wartet die Automation auf Ergänzungen eines laufenden Ereignisses.
+          default: 600
+          selector:
+            number:
+              min: 60
+              max: 3600
+              step: 60
+              unit_of_measurement: s
+
+    extra:
+      name: Zusätzliche Aktionen
+      icon: mdi:play-box-multiple-outline
+      collapsed: true
+      input:
+        zusatz:
+          name: Bei jeder Meldung zusätzlich ausführen
+          description: Zum Beispiel ein Licht einschalten oder eine Durchsage machen.
+          default: []
+          selector:
+            action: {}
+
+mode: parallel
+max: 20
+max_exceeded: silent
+
+trigger_variables:
+  thema: !input mqtt_thema
+
+triggers:
+  - trigger: mqtt
+    topic: "{{ thema }}"
+    value_template: "{{ value_json.type }}"
+    payload: new
+    id: ereignis
+  - trigger: event
+    event_type: mobile_app_notification_action
+    id: stumm
+
+variables:
+  kameras: !input kameras
+  arten: !input arten
+  scharf_entitaet: !input scharf_entitaet
+  anwesenheit: !input anwesenheit
+  zustand_entitaet: !input zustand_entitaet
+  zustand_werte: !input zustand_werte
+  pause: !input pause
+  stumm_aktion: "CAMSPIRE_STUMM_{{ this.entity_id | replace('automation.', '') }}"
+  ev: "{{ trigger.payload_json if trigger.id == 'ereignis' else {} }}"
+
+conditions:
+  - condition: or
+    conditions:
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: stumm
+          - condition: template
+            value_template: "{{ trigger.event.data.action == stumm_aktion }}"
+      - condition: and
+        conditions:
+          - condition: trigger
+            id: ereignis
+          - condition: template
+            value_template: "{{ ev.camera in kameras }}"
+            note: Kamera passt
+          - condition: template
+            value_template: "{{ ev.grp in arten or ev.label in arten }}"
+            note: Objektart passt
+          - condition: template
+            value_template: "{{ not scharf_entitaet or states(scharf_entitaet) in ['on', 'armed_away', 'armed_home', 'armed_night', 'armed_vacation', 'triggered'] }}"
+            note: Scharf-Schalter (falls gewählt) ist an
+          - condition: template
+            value_template: "{{ anwesenheit | select('is_state', 'home') | list | count == 0 and anwesenheit | select('is_state', 'on') | list | count == 0 }}"
+            note: Niemand der gewählten Personen ist zu Hause
+          - condition: template
+            value_template: "{{ not zustand_entitaet or not zustand_werte or states(zustand_entitaet) in zustand_werte }}"
+            note: Zusätzlicher Zustand passt
+          - condition: template
+            value_template: >-
+              {{ pause | int(0) == 0 or this.attributes.last_triggered is none
+                 or (now() - this.attributes.last_triggered).total_seconds() > pause | int(0) }}
+            note: Pause zwischen Meldungen
+          - condition: time
+            after: !input zeit_von
+            before: !input zeit_bis
+            enabled: !input zeitfenster_aktiv
+
+actions:
+  # ---------------------------------------------------------------- „Stumm“-Knopf
+  - if:
+      - condition: trigger
+        id: stumm
+    then:
+      - variables:
+          minuten: !input stumm_minuten
+      - action: automation.turn_off
+        target:
+          entity_id: "{{ this.entity_id }}"
+        data:
+          stop_actions: false
+      - delay:
+          minutes: "{{ minuten | int(30) }}"
+      - action: automation.turn_on
+        target:
+          entity_id: "{{ this.entity_id }}"
+      - stop: Stummschaltung beendet
+
+  # ---------------------------------------------------------------- Ereignis
+  - variables:
+      geraete: !input geraete
+      notify_dienst: !input notify_dienst
+      adresse_roh: !input adresse
+      token: !input token
+      zonen_filter: !input zonen
+      gesichter: !input gesichter
+      ausgeschlossen: !input ausgeschlossen
+      anhang: !input anhang
+      aktualisieren: !input aktualisieren
+      beschreibung_abwarten: !input beschreibung_abwarten
+      knoepfe: !input knoepfe
+      tippen: !input tippen
+      dringend: !input dringend
+      alle_dringend: !input alle_dringend
+      kanal: !input kanal
+      ton_ios: !input ton_ios
+      farbe: !input farbe
+      gruppieren: !input gruppieren
+      dauer_max: !input dauer_max
+      thema_warten: !input mqtt_thema
+      ev_id: "{{ ev.id }}"
+      kamera: "{{ ev.camera }}"
+      adresse: "{{ adresse_roh | trim | regex_replace('/+$', '') }}"
+      ziele: >-
+        {% set ns = namespace(l=[]) %}
+        {% for d in geraete %}{% set n = device_attr(d, 'name') %}{% if n %}{% set ns.l = ns.l + ['notify.mobile_app_' ~ (n | slugify)] %}{% endif %}{% endfor %}
+        {% if notify_dienst | trim %}{% set ns.l = ns.l + [notify_dienst | trim] %}{% endif %}
+        {{ ns.l }}
+      klick_url: >-
+        {% if tippen == 'ereignis' %}{{ adresse }}/#/events?ev={{ ev_id }}&play=1{% elif tippen == 'live' %}{{ adresse }}/#/live?cam={{ kamera }}{% else %}noAction{% endif %}
+      tag: "camspire-{{ ev_id }}"
+      gruppe: "{{ 'camspire-' ~ kamera if gruppieren else 'camspire' }}"
+      knoepfe_daten: >-
+        {% set ns = namespace(l=[]) %}
+        {% if 'clip' in knoepfe %}{% set ns.l = ns.l + [{'action': 'URI', 'title': 'Clip ansehen', 'uri': adresse ~ '/#/events?ev=' ~ ev_id ~ '&play=1'}] %}{% endif %}
+        {% if 'live' in knoepfe %}{% set ns.l = ns.l + [{'action': 'URI', 'title': 'Live', 'uri': adresse ~ '/#/live?cam=' ~ kamera}] %}{% endif %}
+        {% if 'stumm' in knoepfe %}{% set ns.l = ns.l + [{'action': stumm_aktion, 'title': 'Stumm schalten'}] %}{% endif %}
+        {{ ns.l }}
+      aktuell: "{{ ev }}"
+      gesendet: false
+      signatur: ""
+      beendet: false
+      weiter: true
+
+  - repeat:
+      while:
+        - condition: template
+          value_template: "{{ weiter }}"
+      sequence:
+        # Was CamSpire bisher über das Ereignis weiß
+        - variables:
+            ereignis: "{{ aktuell }}"
+            objekt: >-
+              {% set m = {'person': 'Person', 'car': 'Auto', 'truck': 'LKW', 'bus': 'Bus', 'motorcycle': 'Motorrad',
+                 'bicycle': 'Fahrrad', 'boat': 'Boot', 'dog': 'Hund', 'cat': 'Katze', 'bird': 'Vogel', 'horse': 'Pferd',
+                 'sheep': 'Schaf', 'cow': 'Kuh', 'package': 'Paket', 'doorbell': 'Klingel', 'sound': 'Geräusch',
+                 'tamper': 'Sabotage-Verdacht', 'vehicle': 'Fahrzeug', 'animal': 'Tier'} %}
+              {% if aktuell.grp in ['sound', 'tamper'] and aktuell.sub_label %}{{ aktuell.sub_label | regex_replace(' \\(\\d+ %\\)$', '') }}
+              {%- else %}{{ m.get(aktuell.label, m.get(aktuell.grp, aktuell.label | default('Objekt') | capitalize)) }}{% endif %}
+            kamera_name: "{{ aktuell.camera_name | default(kamera, true) }}"
+            name: "{{ aktuell.sub_label if aktuell.grp == 'person' and aktuell.sub_label else '' }}"
+            kennzeichen: >-
+              {% if aktuell.plate %}{{ aktuell.plate }}{% if aktuell.grp == 'vehicle' and aktuell.sub_label %} ({{ aktuell.sub_label }}){% endif %}{% endif %}
+            zonen_liste: "{{ aktuell.zones | default([], true) }}"
+            zonen_text: "{{ zonen_liste | join(', ') }}"
+            beschreibung: "{{ aktuell.description | default('', true) }}"
+            uhrzeit: "{{ as_timestamp(now()) | timestamp_custom('%H:%M') if not aktuell.start_ts else aktuell.start_ts | timestamp_custom('%H:%M') }}"
+            zone_ok: "{{ not zonen_filter or (zonen_liste | select('in', zonen_filter) | list | count > 0) }}"
+            ist_ausgeschlossen: "{{ name != '' and name in ausgeschlossen or (gesichter == 'unbekannt' and name != '') }}"
+            gesicht_ok: "{{ aktuell.grp != 'person' or gesichter != 'bekannt' or name != '' }}"
+            neue_signatur: "{{ [name, kennzeichen, beschreibung, zonen_text] | join('|') }}"
+            bild_pfad: "{{ aktuell.thumb if anhang == 'thumb' and aktuell.thumb else aktuell.snapshot }}"
+            bild_url: "{{ adresse ~ '/media/' ~ bild_pfad ~ '?token=' ~ token if anhang != 'keins' and bild_pfad else '' }}"
+            ist_dringend: >-
+              {{ alle_dringend or (dringend and (aktuell.grp == 'doorbell' or aktuell.label in ['smoke_alarm', 'glass'])) }}
+            titel: !input titel
+            text: !input text
+
+        - choose:
+            # Ausgeschlossene Person erkannt: keine Meldung bzw. Meldung wieder entfernen
+            - conditions:
+                - condition: template
+                  value_template: "{{ ist_ausgeschlossen }}"
+              sequence:
+                - if:
+                    - condition: template
+                      value_template: "{{ gesendet }}"
+                  then:
+                    - repeat:
+                        for_each: "{{ ziele }}"
+                        sequence:
+                          - action: "{{ repeat.item }}"
+                            continue_on_error: true
+                            data:
+                              message: clear_notification
+                              data:
+                                tag: "{{ tag }}"
+                - stop: Ausgeschlossene Person erkannt
+
+            # Erste Meldung, sobald alle Filter passen
+            - conditions:
+                - condition: template
+                  value_template: "{{ not gesendet and zone_ok and gesicht_ok }}"
+              sequence:
+                - repeat:
+                    for_each: "{{ ziele }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
+                        continue_on_error: true
+                        data:
+                          title: "{{ titel }}"
+                          message: "{{ text }}"
+                          data: >-
+                            {% set d = {'tag': tag, 'group': gruppe, 'channel': kanal, 'color': farbe,
+                               'importance': 'high', 'priority': 'high', 'ttl': 0, 'clickAction': klick_url, 'url': klick_url,
+                               'actions': knoepfe_daten,
+                               'push': {'sound': ton_ios, 'interruption-level': 'time-sensitive' if ist_dringend else 'active'}} %}
+                            {% if bild_url %}{% set d = dict(d, image=bild_url, attachment={'url': bild_url, 'content-type': 'jpeg'}) %}{% endif %}
+                            {{ d }}
+                - variables:
+                    gesendet: true
+                    signatur: "{{ neue_signatur }}"
+                - choose: []
+                  default: !input zusatz
+
+            # Später: still ergänzen (Gesicht, Kennzeichen, KI-Beschreibung)
+            - conditions:
+                - condition: template
+                  value_template: "{{ gesendet and aktualisieren and neue_signatur != signatur }}"
+              sequence:
+                - repeat:
+                    for_each: "{{ ziele }}"
+                    sequence:
+                      - action: "{{ repeat.item }}"
+                        continue_on_error: true
+                        data:
+                          title: "{{ titel }}"
+                          message: "{{ text }}"
+                          data: >-
+                            {% set d = {'tag': tag, 'group': gruppe, 'channel': kanal, 'color': farbe, 'alert_once': true,
+                               'importance': 'high', 'clickAction': klick_url, 'url': klick_url, 'actions': knoepfe_daten,
+                               'push': {'interruption-level': 'passive'}} %}
+                            {% if bild_url %}{% set d = dict(d, image=bild_url, attachment={'url': bild_url, 'content-type': 'jpeg'}) %}{% endif %}
+                            {{ d }}
+                - variables:
+                    signatur: "{{ neue_signatur }}"
+
+        # Weiter warten? Nach dem Ende nur noch auf die KI-Beschreibung (falls gewünscht)
+        - variables:
+            beendet: "{{ beendet or aktuell.type == 'end' }}"
+        - variables:
+            weiter: >-
+              {{ not (beendet and (not gesendet or not aktualisieren or not beschreibung_abwarten or beschreibung != '')) }}
+        - if:
+            - condition: template
+              value_template: "{{ weiter }}"
+          then:
+            - wait_for_trigger:
+                - trigger: mqtt
+                  topic: "{{ thema_warten }}"
+                  value_template: "{{ value_json.id }}"
+                  payload: "{{ ev_id }}"
+              timeout:
+                seconds: "{{ 90 if beendet else dauer_max | int(600) }}"
+              continue_on_timeout: false
+            - variables:
+                aktuell: "{{ wait.trigger.payload_json }}"
