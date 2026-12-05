@@ -227,13 +227,14 @@ class GenAiCfg(BaseModel):
     prompt: str = ("Beschreibe in einem kurzen deutschen Satz (höchstens 20 Wörter), was auf diesem Bild einer "
                    "Überwachungskamera passiert. Nenne Personen, Fahrzeuge, Tiere, Kleidung, Farben und was sie tun. "
                    "Beschreibe nur, was eindeutig zu sehen ist – Schatten, Spiegelungen oder dunkle Stellen sind "
-                   "keine Personen. Keine Einleitung, keine Vermutungen über Namen.")
+                   "keine Personen. Keine Einleitung. {personen}")
     verify: bool = True           # KI prüft jede Erkennung am Bildausschnitt (Fehlalarm? falsches Tier/Person?)
     verify_push: bool = True      # Push erst nach der Prüfung senden (höchstens verify_wait Sekunden warten)
     verify_wait: int = 10
     groups: list[str] = Field(default_factory=lambda: ["person", "vehicle", "animal", "package", "doorbell"])
     push_update: bool = True      # Push-Meldung durch die Beschreibung ersetzen, sobald sie fertig ist
     timeout: int = 120            # s – das erste Laden des Modells kann dauern
+    num_ctx: int = 4096           # Kontextlänge (Ollama): klein halten, sonst passt das Modell nicht mehr in den Grafikspeicher
 
 
 class SummaryCfg(BaseModel):

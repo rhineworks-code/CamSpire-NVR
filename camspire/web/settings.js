@@ -736,7 +736,7 @@ function tabDetect(el) {
     </div>
     <div class="card form"><h3>KI-Beschreibung (lokales Sprachmodell)</h3>
       <p class="muted" style="margin-top:0">Ein Bild-Sprachmodell auf deinem Server beschreibt jedes Ereignis in einem Satz, z. B. „Paketbote in gelber Jacke legt einen Karton vor die Tür“. Die Beschreibung erscheint am Ereignis, ist durchsuchbar, geht an Home Assistant und ersetzt still die Push-Meldung. Es geht nichts ins Internet.
-        Am einfachsten mit <a href="https://ollama.com" target="_blank" style="color:var(--accent)">Ollama</a>. Das Modell muss komplett in den <b>freien</b> Grafikspeicher passen (CamSpire braucht selbst ca. 2 GB): bei 6–8 GB-Karten <code>qwen2.5vl:3b</code> oder <code>gemma3:4b</code>, ab 12 GB <code>qwen2.5vl:7b</code>.</p>
+        Am einfachsten mit <a href="https://ollama.com" target="_blank" style="color:var(--accent)">Ollama</a>. Das Modell muss komplett in den <b>freien</b> Grafikspeicher passen (CamSpire braucht selbst ca. 2 GB): bei 6–8 GB-Karten <code>qwen3-vl:4b-instruct</code>, <code>qwen3-vl:2b-instruct</code> oder <code>gemma3:4b</code>, ab 12 GB <code>qwen3-vl:8b-instruct</code>. Ob es wirklich auf der Grafikkarte läuft, zeigt „Grafikkarte prüfen“.</p>
       ${row('Aktiv', toggle('genai.enabled'))}
       ${row('Server-Art', seg('genai.provider', [['ollama', 'Ollama'], ['openai', 'OpenAI-kompatibel']]), 'OpenAI-kompatibel: LM Studio, vLLM, LocalAI …')}
       ${row('Adresse', text('genai.url', 'http://ollama:11434'), 'vom CamSpire-Container aus erreichbar, z. B. http://10.0.5.146:11434')}
@@ -746,8 +746,12 @@ function tabDetect(el) {
       ${row('Push-Meldung ergänzen', toggle('genai.push_update'), 'ersetzt die Meldung still, sobald die Beschreibung fertig ist')}
       ${row('Erkennung prüfen', toggle('genai.verify'), 'die KI schaut sich jede neue Erkennung im Bildausschnitt an: Fehlalarme (Schatten, Türknauf …) werden markiert, falsche Tier/Person-Zuordnungen korrigiert')}
       ${row('Push erst nach Prüfung', toggle('genai.verify_push'), 'Meldung kommt 1–3 s später, dafür ohne Fehlalarme; wartet höchstens 10 s')}
-      ${row('Anweisung', `<textarea data-bind="genai.prompt" data-kind="str" data-obj="cfg" rows="3" style="width:100%"></textarea>`)}
-      ${row('', '<button class="btn small" id="g-test">Mit aktuellem Kamerabild testen</button> <span id="g-res" class="muted"></span>')}
+      ${row('Grafikkarte', '<button class="btn small" id="g-gpu">Grafikkarte prüfen</button> <button class="btn small" id="g-gpuload" title="Modell jetzt laden und dann prüfen">Laden &amp; prüfen</button><div id="g-gpures" style="margin-top:8px"></div>', 'zeigt, ob das Modell im Grafikspeicher liegt oder (langsam) auf dem Prozessor läuft')}
+      ${row('Kontextlänge', `${num('genai.num_ctx', 1024, 32768)} <span class="muted">Token</span>`, '4096 reicht für einen Satz pro Bild. Größer kostet viel Grafikspeicher und kann das Modell auf den Prozessor drängen.')}
+      ${row('Anweisung', `<textarea data-bind="genai.prompt" data-kind="str" data-obj="cfg" rows="5" style="width:100%"></textarea>
+        <div class="muted" style="font-size:12px;margin-top:4px">Platzhalter: <code>{personen}</code> – Satz mit den per Gesichtserkennung erkannten Namen (sonst „Nenne keine Namen.“) ·
+        <code>{namen}</code> – nur die Namen · <code>{kamera}</code> · <code>{kennzeichen}</code> · <code>{uhrzeit}</code></div>`)}
+      ${row('', '<button class="btn small" id="g-test">Mit aktuellem Kamerabild testen</button> <input id="g-ex" placeholder="Beispielname, z. B. Max" style="max-width:190px" title="Zum Ausprobieren von {personen}: so tun, als wäre diese Person erkannt"> <div id="g-res" class="muted" style="margin-top:6px"></div>')}
     </div>
     <div class="card form"><h3>Tageszusammenfassung</h3>
       <p class="muted" style="margin-top:0">Jeden Abend ein kurzer Clip mit den Höhepunkten des Tages – zu finden unter Ereignisse → „Tag im Überblick“.</p>
@@ -801,11 +805,39 @@ function tabDetect(el) {
     } catch (x) { H.toast(`<span class="bad">${H.esc(x.message)}</span>`); }
     e.target.disabled = false;
   };
+  // Liegt das Modell im Grafikspeicher?
+  const showGpu = (st) => {
+    const box = H.$('#g-gpures', el); if (!box) return;
+    if (!st.supported) { box.innerHTML = `<span class="muted">${H.esc(st.message)}</span>`; return; }
+    const card = (st.gpu || [])[0];
+    const mem = card ? `<div class="muted" style="font-size:12px">${H.esc(card.name)}: ${Math.round(card.used_mb)} von ${Math.round(card.total_mb)} MB belegt · frei ${Math.round(card.total_mb - card.used_mb)} MB</div>` : '';
+    const others = (st.others || []).length ? `<div class="muted" style="font-size:12px">Außerdem geladen: ${st.others.map((o) => `${H.esc(o.name)} (${o.vram_mb} MB GPU)`).join(', ')}</div>` : '';
+    if (!st.loaded) { box.innerHTML = `<div class="g-gpu"><b>${H.esc(st.model)}</b> – nicht geladen</div><div class="muted" style="font-size:12px">${H.esc(st.message)}</div>${mem}${others}`; return; }
+    const cls = st.verdict === 'gpu' ? 'ok' : st.verdict === 'cpu' ? 'bad' : 'mid';
+    box.innerHTML = `<div class="g-gpu ${cls}"><b>${H.esc(st.model)}</b> · ${st.gpu_pct} % Grafikkarte${st.gpu_pct < 100 ? ` / ${100 - st.gpu_pct} % Prozessor` : ''}
+        <div class="g-bar"><i style="width:${st.gpu_pct}%"></i></div>
+        <small>${st.vram_mb} von ${st.size_mb} MB im Grafikspeicher${st.context ? ` · Kontext ${st.context}` : ''}</small></div>
+      <div style="font-size:13px;margin-top:4px" class="${cls === 'ok' ? '' : 'bad'}">${H.esc(st.message)}</div>${mem}${others}`;
+  };
+  const checkGpu = async (load, btn) => {
+    const box = H.$('#g-gpures', el); btn.disabled = true;
+    box.innerHTML = `<span class="muted">${load ? 'lade das Modell … (kann 1–2 Minuten dauern)' : 'frage Ollama …'}</span>`;
+    try { showGpu(await H.api(`/api/genai/gpu?url=${encodeURIComponent(c.genai.url)}&model=${encodeURIComponent(c.genai.model)}${load ? '&load=1' : ''}`)); }
+    catch (x) { box.innerHTML = `<span class="bad">${H.esc(x.message)}</span>`; }
+    btn.disabled = false;
+  };
+  H.$('#g-gpu', el).onclick = (e) => checkGpu(false, e.currentTarget);
+  H.$('#g-gpuload', el).onclick = (e) => checkGpu(true, e.currentTarget);
   H.$('#g-test', el).onclick = async (e) => {
-    const res = H.$('#g-res', el); e.target.disabled = true; res.textContent = 'frage das Modell … (beim ersten Mal wird es geladen – bis zu 1–2 Minuten)';
-    try { const r = await H.api('/api/genai/test', { method: 'POST', json: { ...c.genai } }); res.innerHTML = `<b style="color:var(--text)">„${H.esc(r.text)}“</b> <span class="muted">(${(r.ms / 1000).toFixed(1)} s, ${H.esc(r.camera)})</span>`; }
-    catch (x) { res.innerHTML = `<span class="bad">${H.esc(x.message)}</span>`; }
-    e.target.disabled = false;
+    const btn = e.currentTarget, res = H.$('#g-res', el); btn.disabled = true; res.textContent = 'frage das Modell … (beim ersten Mal wird es geladen – bis zu 1–2 Minuten)';
+    const ex = H.$('#g-ex', el).value.trim();
+    try {
+      const r = await H.api('/api/genai/test', { method: 'POST', json: { ...c.genai, example_names: ex ? [ex] : [] } });
+      res.innerHTML = `<b style="color:var(--text)">„${H.esc(r.text)}“</b> <span class="muted">(${(r.ms / 1000).toFixed(1)} s, ${H.esc(r.camera)})</span>
+        <details style="margin-top:4px"><summary class="muted" style="cursor:pointer;font-size:12px">gesendete Anweisung</summary><div style="font-size:12px">${H.esc(r.prompt || '')}</div></details>`;
+      if (r.gpu) showGpu(r.gpu);
+    } catch (x) { res.innerHTML = `<span class="bad">${H.esc(x.message)}</span>`; }
+    btn.disabled = false;
   };
   // Geräusch-Status
   H.api('/api/extras').then((x) => {

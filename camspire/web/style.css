@@ -1182,3 +1182,10 @@ mark.man-hit, .man-res mark { background: color-mix(in srgb, #ffd34d 55%, transp
   .lp { position: fixed; left: 12px; right: 12px; top: 120px; width: auto; }
   .lp-list { max-height: 50vh; }
 }
+
+/* KI-Beschreibung: Grafikkarten-Status */
+.g-gpu { padding: 8px 10px; border-radius: 10px; background: var(--panel-2); border-left: 4px solid var(--muted); }
+.g-gpu.ok { border-color: var(--ok); } .g-gpu.bad { border-color: var(--danger); } .g-gpu.mid { border-color: #f5b942; }
+.g-gpu small { color: var(--muted); font-size: 12px; }
+.g-bar { height: 7px; border-radius: 9px; background: color-mix(in srgb, var(--danger) 35%, transparent); overflow: hidden; margin: 6px 0 3px; }
+.g-bar i { display: block; height: 100%; background: var(--ok); }

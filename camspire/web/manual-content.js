@@ -517,7 +517,7 @@ export const MANUAL = [
   -v ollama:/root/.ollama --restart unless-stopped ollama/ollama
 docker exec ollama ollama pull qwen2.5vl:3b</pre>
     <p>Das Modell muss vollständig in den <b>freien</b> Grafikspeicher passen (CamSpire selbst braucht etwa 2 GB):
-    bei 6–8 GB <code>qwen2.5vl:3b</code> oder <code>gemma3:4b</code>, ab 12 GB <code>qwen2.5vl:7b</code>.
+    bei 6–8 GB <code>qwen3-vl:4b-instruct</code>, <code>qwen3-vl:2b-instruct</code> oder <code>gemma3:4b</code>, ab 12 GB <code>qwen3-vl:8b-instruct</code>. Qwen3-VL braucht Ollama 0.12.7 oder neuer.
     Mit <code>docker exec ollama ollama ps</code> siehst du, ob es zu 100 % auf der GPU läuft.</p>
     ${FIELDS([
       ['Aktiv', 'KI-Beschreibung an/aus'],
@@ -529,9 +529,15 @@ docker exec ollama ollama pull qwen2.5vl:3b</pre>
       ['Push-Meldung ergänzen', 'ersetzt die Meldung still, sobald die Beschreibung fertig ist'],
       ['Erkennung prüfen', 'die KI schaut sich jede neue Erkennung im Bildausschnitt an: Fehlalarme werden markiert, falsche Zuordnungen (Person/Tier) korrigiert'],
       ['Push erst nach Prüfung', 'die Meldung kommt 1–3 s später, dafür ohne Fehlalarme. Wartet höchstens 10 s, dann wird ungeprüft gemeldet.'],
-      ['Anweisung', 'der Text, mit dem das Modell gefragt wird. Nur ändern, wenn du weißt, was du tust.'],
+      ['Grafikkarte prüfen', 'zeigt, wie viel des Modells im Grafikspeicher liegt (grün = 100 %). Ist ein Teil auf dem Prozessor, wird es deutlich langsamer. „Laden &amp; prüfen“ lädt das Modell vorher.'],
+      ['Kontextlänge', 'Standard 4096. Größere Werte belegen viel Grafikspeicher und drängen das Modell auf den Prozessor.'],
+      ['Anweisung', 'der Text, mit dem das Modell gefragt wird. Platzhalter: <code>{personen}</code> (Satz mit den erkannten Namen, sonst „Nenne keine Namen.“), <code>{namen}</code>, <code>{kamera}</code>, <code>{kennzeichen}</code>, <code>{uhrzeit}</code>.'],
     ])}
-    <p><b>„Mit aktuellem Kamerabild testen“</b> zeigt sofort, was das Modell sieht und wie lange es braucht.</p>
+    <p><b>„Mit aktuellem Kamerabild testen“</b> zeigt sofort, was das Modell sieht, wie lange es braucht und ob es auf der Grafikkarte läuft.
+    Ins Feld daneben einen Namen eintragen, um <code>{personen}</code> auszuprobieren – CamSpire tut dann so, als wäre diese Person erkannt.</p>
+    <h4>Erkannte Personen in der Beschreibung</h4>
+    <p>Mit <code>{personen}</code> in der Anweisung bekommt das Modell die Namen, die die Gesichtserkennung zugeordnet hat, und schreibt z. B.
+    „Max trägt einen Karton zur Haustür“. Unbekannte Personen werden nicht benannt.</p>
     ${TIP('Größere Modelle beschreiben genauer und verwechseln seltener (z. B. Person mit langen Haaren und Hund). Wenn der Grafikspeicher reicht, lohnt sich ein Schritt nach oben.')}
   ` },
   { id: 'd-summary', t: 'Tageszusammenfassung', k: 'tageszusammenfassung uhrzeit länge höchstens aufbewahren push', h: `
