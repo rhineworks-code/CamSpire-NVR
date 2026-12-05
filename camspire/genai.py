@@ -121,7 +121,8 @@ class GenAi:
         if c.provider == "ollama":
             r = httpx.post(f"{url}/api/generate", timeout=to, json={
                 "model": c.model, "prompt": prompt, "images": [img], "stream": False,
-                "options": {"temperature": 0.1, "num_predict": max_tokens}, "keep_alive": "30m"})
+                "options": {"temperature": 0.1, "num_predict": max_tokens, "num_ctx": max(1024, c.num_ctx)},
+                "keep_alive": "30m"})
             if r.status_code != 200:
                 raise RuntimeError(f"Ollama {r.status_code}: {r.text[:200]}")
             text = r.json().get("response", "")
@@ -156,7 +157,7 @@ class GenAi:
         row = self.ctx.db.one("SELECT ai_check FROM events WHERE id=?", (ev["id"],))
         if row and row["ai_check"] == "no":
             return                                   # laut Prüfung nichts zu sehen – keine Beschreibung erfinden
-        prompt = self.cfg.prompt
+        prompt = render_prompt(self.cfg.prompt, self.context(ev["id"]))
         if "eindeutig" not in prompt:
             prompt += " Beschreibe nur, was eindeutig zu sehen ist; Schatten und dunkle Stellen sind keine Personen."
         text = self.describe_image(path.read_bytes(), prompt)
@@ -175,6 +176,85 @@ class GenAi:
         push = getattr(self.ctx, "push", None)
         if push and self.cfg.push_update:
             push.describe(ev["id"], text)
+
+
+    def context(self, eid: str) -> dict:
+        """Was CamSpire über das Ereignis schon weiß (für die Platzhalter in der Anweisung)."""
+        row = self.ctx.db.one("SELECT * FROM events WHERE id=?", (eid,)) or {}
+        cams = self.ctx.cfg.cameras
+        cam = cams.get(row.get("camera")) if row.get("camera") else None
+        names = []
+        if row.get("grp") == "person" and row.get("sub_label"):
+            names.append(row["sub_label"])
+        plate = row.get("plate")
+        owner = row.get("sub_label") if row.get("grp") == "vehicle" else None
+        return {"names": names, "camera": cam.name if cam else (row.get("camera") or ""),
+                "plate": plate, "owner": owner, "ts": row.get("start_ts")}
+
+    # ------------------------------------------------------------------ Grafikkarte
+    def gpu_status(self, url: str | None = None, model: str | None = None, load: bool = False) -> dict:
+        """Ist das Modell geladen und wie viel davon liegt im Grafikspeicher? (Ollama /api/ps)"""
+        c = self.cfg
+        url = (url or c.url).rstrip("/")
+        model = model or c.model
+        if c.provider != "ollama":
+            return {"supported": False, "message": "Nur mit Ollama prüfbar – bei anderen Servern im Server selbst nachsehen."}
+        if load:   # Modell ohne Bild laden (leere Anfrage), damit man die Verteilung sofort sieht
+            r = httpx.post(f"{url}/api/generate", timeout=300, json={
+                "model": model, "prompt": "", "keep_alive": "30m", "options": {"num_ctx": max(1024, c.num_ctx)}})
+            if r.status_code != 200:
+                raise RuntimeError(f"Ollama {r.status_code}: {r.text[:200]}")
+        r = httpx.get(f"{url}/api/ps", timeout=8)
+        r.raise_for_status()
+        loaded = r.json().get("models", [])
+        def same(n):
+            a, b = n.lower(), model.lower()
+            return a == b or a == f"{b}:latest" or a.split(":")[0] == b and ":" not in b
+        hit = next((m for m in loaded if same(m.get("name") or m.get("model") or "")), None)
+        out = {"supported": True, "model": model, "loaded": bool(hit),
+               "others": [{"name": m.get("name"), "size_mb": round((m.get("size") or 0) / 2**20),
+                           "vram_mb": round((m.get("size_vram") or 0) / 2**20)} for m in loaded if m is not hit]}
+        if hit:
+            size, vram = hit.get("size") or 0, hit.get("size_vram") or 0
+            pct = round(100 * vram / size) if size else 0
+            out.update(size_mb=round(size / 2**20), vram_mb=round(vram / 2**20), gpu_pct=pct,
+                       context=hit.get("context_length"), expires=hit.get("expires_at"))
+            if pct >= 99:
+                out["verdict"], out["message"] = "gpu", "Läuft komplett auf der Grafikkarte."
+            elif pct <= 0:
+                out["verdict"], out["message"] = "cpu", ("Läuft nur auf dem Prozessor. Sieht der Ollama-Container die Grafikkarte? "
+                                                         "Er muss mit --gpus all gestartet sein.")
+            else:
+                out["verdict"], out["message"] = "mixed", (f"Nur {pct} % auf der Grafikkarte, der Rest auf dem Prozessor – das macht es "
+                                                           "langsam. Das Modell passt nicht in den freien Grafikspeicher: kleineres Modell "
+                                                           "wählen oder andere Modelle entladen.")
+        else:
+            out["message"] = ("Modell ist gerade nicht geladen (wird nach 30 Minuten ohne Ereignis entladen). "
+                              "„Laden & prüfen“ lädt es jetzt.")
+        return out
+
+
+PLACEHOLDERS = ("{personen}", "{namen}", "{kamera}", "{kennzeichen}", "{uhrzeit}")
+
+
+def render_prompt(prompt: str, info: dict) -> str:
+    """Platzhalter in der Anweisung füllen. {personen} ist ein ganzer Satz (leer, wenn niemand erkannt wurde)."""
+    names = info.get("names") or []
+    if names:
+        who = ", ".join(names)
+        sent = (f"Die Gesichtserkennung hat auf diesem Bild erkannt: {who}. Nenne erkannte Personen in der Beschreibung "
+                "beim Namen. Andere Personen nicht benennen.")
+    else:
+        sent = "Nenne keine Namen."
+    plate = info.get("plate") or ""
+    if plate and info.get("owner"):
+        plate = f"{plate} ({info['owner']})"
+    ts = info.get("ts")
+    rep = {"{personen}": sent, "{namen}": ", ".join(names) or "niemand", "{kamera}": info.get("camera") or "",
+           "{kennzeichen}": plate or "unbekannt", "{uhrzeit}": time.strftime("%H:%M", time.localtime(ts)) if ts else ""}
+    for k, v in rep.items():
+        prompt = prompt.replace(k, v)
+    return " ".join(prompt.split())
 
 
 def clean(text: str) -> str:

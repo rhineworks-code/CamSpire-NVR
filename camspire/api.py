@@ -948,6 +948,7 @@ def create_app(ctx) -> FastAPI:
         from .config import SECRET, GenAiCfg
         raw = await request.json()
         cam = raw.pop("camera", None) or next(iter(ctx.workers), None)
+        example = [n for n in (raw.pop("example_names", None) or []) if isinstance(n, str) and n.strip()][:3]
         if raw.get("api_key") == SECRET:
             raw["api_key"] = ctx.cfg.genai.api_key
         c = GenAiCfg.model_validate({**ctx.cfg.genai.model_dump(), **raw})
@@ -956,9 +957,13 @@ def create_app(ctx) -> FastAPI:
         jpeg = wk.latest_jpeg(annotate=False, max_w=1280, quality=85) if wk else None
         if not jpeg:
             raise HTTPException(400, "Kein Kamerabild verfügbar")
+        # Platzhalter: zum Ausprobieren mit Beispiel-Namen füllen, damit man die Wirkung sieht
+        from .genai import render_prompt
+        cam_name = ctx.cfg.cameras[cam].name if cam in ctx.cfg.cameras else cam
+        prompt = render_prompt(c.prompt, {"names": example, "camera": cam_name, "ts": time.time()})
         t0 = time.time()
         try:
-            text = await asyncio.to_thread(ctx.genai.describe_image, jpeg, None, c)
+            text = await asyncio.to_thread(ctx.genai.describe_image, jpeg, prompt, c)
         except httpx.TimeoutException:
             raise HTTPException(504, "Keine Antwort nach 4 Minuten – das Modell ist vermutlich zu groß für den freien "
                                      "Grafikspeicher und läuft auf dem Prozessor. Kleineres Modell wählen (z. B. qwen2.5vl:3b).")
@@ -966,7 +971,28 @@ def create_app(ctx) -> FastAPI:
             raise HTTPException(502, "Server nicht erreichbar – Adresse prüfen (vom CamSpire-Container aus, z. B. http://IP:11434)")
         except Exception as e:
             raise HTTPException(502, f"{type(e).__name__}: {e}")
-        return {"text": text, "ms": int((time.time() - t0) * 1000), "camera": cam}
+        gpu = None
+        try:
+            gpu = await asyncio.to_thread(ctx.genai.gpu_status, c.url, c.model)
+        except Exception:
+            pass
+        return {"text": text, "ms": int((time.time() - t0) * 1000), "camera": cam, "prompt": prompt, "gpu": gpu}
+
+    @app.get("/api/genai/gpu")
+    async def genai_gpu(url: str = "", model: str = "", load: bool = False):
+        """Liegt das Modell im Grafikspeicher? Dazu der Speicher der Grafikkarte."""
+        try:
+            st = await asyncio.to_thread(ctx.genai.gpu_status, url or None, model or None, load)
+        except httpx.ConnectError:
+            raise HTTPException(502, "Ollama nicht erreichbar – Adresse prüfen")
+        except httpx.TimeoutException:
+            raise HTTPException(504, "Laden dauert zu lange – das Modell ist vermutlich zu groß")
+        except Exception as e:
+            raise HTTPException(502, f"{type(e).__name__}: {e}")
+        g = _gpu()
+        if g:
+            st["gpu"] = [{"name": x["name"], "used_mb": x["mem_used"], "total_mb": x["mem_total"]} for x in g]
+        return st
 
     @app.get("/api/genai/models")
     async def genai_models(url: str = "", provider: str = "ollama"):
