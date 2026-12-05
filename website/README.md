@@ -8,7 +8,43 @@ in dem sich **alle Texte, Bilder, Listen und Unterseiten** bearbeiten lassen.
   keine Schriften oder Skripte von fremden Servern.
 * Inhalte liegen als JSON in `data/content.php` – mit einer PHP-Sperre am Anfang, damit sie über das Web nicht lesbar sind.
 
-## Hochladen
+## Betrieb mit Docker (empfohlen)
+
+Die Seite gibt es als fertiges Image `ghcr.io/rhineworks-code/camspire-website` (amd64 und arm64).
+
+```bash
+mkdir -p ~/camspire-web && cd ~/camspire-web
+curl -fsSLO https://raw.githubusercontent.com/rhineworks-code/CamSpire-NVR/main/website/docker-compose.yml
+docker compose up -d
+```
+
+Die Seite läuft danach auf Port **8088**. Im Reverse-Proxy (Nginx Proxy Manager, Traefik, Caddy …) die Domain auf
+`http://<server-ip>:8088` zeigen lassen, HTTPS dort aktivieren und dann **sofort `https://deine-domain.de/admin/`**
+aufrufen, um den Zugang anzulegen.
+
+* Inhalte, Zugang und Sicherungen liegen in `./data`, hochgeladene Bilder in `./uploads` – beides bleibt bei Updates erhalten.
+* Update: `docker compose pull && docker compose up -d`
+* Die echte Besucher-IP wird aus `X-Forwarded-For` übernommen (Proxy im privaten Netz), HTTPS aus `X-Forwarded-Proto`.
+* Selbst bauen statt Image laden: im Ordner `website/` des Repos `docker compose up -d --build`.
+
+Nginx-Proxy-Beispiel ohne Proxy Manager:
+
+```nginx
+server {
+    server_name deine-domain.de;
+    client_max_body_size 12m;
+    location / {
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+## Alternativ: klassischer PHP-Webspace
+
+### Hochladen
 
 1. Den kompletten Ordner `website/` per FTP/SFTP auf den Webspace laden (z. B. nach `htdocs/` oder in eine Subdomain).
 2. Die Ordner `data/` und `uploads/` müssen für PHP **beschreibbar** sein (meist 755, bei manchen Anbietern 775).
@@ -42,7 +78,7 @@ Bitte **Impressum und Datenschutz** unter *Unterseiten* mit deinen echten Angabe
 * `data/` und `inc/` sind per `.htaccess` gesperrt, die Datendateien zusätzlich durch die PHP-Sperre
 * Content-Security-Policy ohne fremde Quellen, Adminbereich nicht in Frames einbettbar, `noindex`
 
-### nginx
+### nginx (ohne Docker)
 
 Apache nutzt die mitgelieferten `.htaccess`-Dateien. Bei **nginx** diese Regeln in den `server`-Block übernehmen:
 
