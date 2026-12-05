@@ -43,10 +43,10 @@ jobs:
           cache-to: type=gha,mode=max,scope=website
       - name: Container kurz starten und prüfen
         run: |
-          docker run -d --name t -p 8088:80 ${{ env.IMAGE }}:latest
+          docker run -d --name camspire-web-test -p 8088:80 ${{ env.IMAGE }}:latest
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8088/ >/dev/null && break; sleep 1; done
           curl -fsS http://127.0.0.1:8088/ | grep -q "CamSpire"
           curl -fsS http://127.0.0.1:8088/admin/ | grep -q "Willkommen"
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/data/.htaccess)" = 403
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/inc/core.php)" = 403
-          docker logs t
+          docker logs camspire-web-test
