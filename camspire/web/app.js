@@ -489,9 +489,9 @@ async function openCamera(cam, { ring = false } = {}) {
   const tile = camTile(cam, { big: true, overlay: true }); $('#tile', card).append(tile);
   if ($('#cam-edit', card)) $('#cam-edit', card).onclick = () => { state.editCam = cam.id; closeModal(); location.hash = '#/settings'; };
   if ($('#det', card)) $('#det', card).onclick = async (e) => {
-    const on = !e.currentTarget.classList.contains('on');
+    const b = e.currentTarget, on = !b.classList.contains('on');   // vor dem await merken: danach ist currentTarget leer
     await api(`/api/cameras/${cam.id}/detect`, { method: 'POST', json: { enabled: on } });
-    e.currentTarget.classList.toggle('on', on);
+    b.classList.toggle('on', on);
   };
   const stopPtz = $('#ptz', card) ? ptzPanel($('#ptz', card), cam) : null;
   const evs = can('events') ? await api(`/api/events?camera=${cam.id}&limit=12`) : [];
@@ -564,8 +564,8 @@ function ptzPanel(el, cam) {
     try { const r = await api(`${base}/presets`, { method: 'POST', json: { name: n } }); presets = r.presets; fill(); toast(`Preset „${esc(n)}“ gespeichert`); } catch (x) { msg(x.message, true); }
   };
   $('#ptz-track', el).onclick = async (e) => {
-    const on = !e.currentTarget.classList.contains('on');
-    try { await api(`${base}/autotrack`, { method: 'POST', json: { enabled: on } }); e.currentTarget.classList.toggle('on', on); cam.autotrack = on; toast(on ? 'Automatisches Verfolgen an' : 'Automatisches Verfolgen aus'); } catch (x) { msg(x.message, true); }
+    const b = e.currentTarget, on = !b.classList.contains('on');   // vor dem await merken: danach ist currentTarget leer
+    try { await api(`${base}/autotrack`, { method: 'POST', json: { enabled: on } }); b.classList.toggle('on', on); msg(''); cam.autotrack = on; toast(on ? 'Automatisches Verfolgen an' : 'Automatisches Verfolgen aus'); } catch (x) { msg(x.message, true); }
   };
   return () => { stop(); clearInterval(repeat); };
 }
