@@ -811,7 +811,7 @@ actions:
     Nach ein bis zwei Minuten lädt die Seite von selbst neu.</p>
     <p>Alternativ auf dem Server: <code>./update.sh</code> oder <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>
     <p>Darunter steht die <b>Versionsgeschichte</b>: jede Version zum Aufklappen mit allen Änderungen. Die installierte Version ist markiert,
-    ein noch nicht eingespieltes Update steht als „Neu verfügbar“ ganz oben.</p>
+    ein noch nicht eingespieltes Update steht mit „neu – noch nicht installiert“ ganz oben. Was es ändert, zeigt auch die Update-Karte unter „Was ist neu“.</p>
     ${NOTE('Steht nach dem Update weiter die alte Version da: <code>docker logs camspire-updater</code> prüfen. Der Updater muss einmalig mit <code>./update.sh</code> eingerichtet sein.')}
   ` },
   { id: 's-neu', t: 'Kameras neu laden und Neustart', k: 'neu laden neustart restart hängt reload', h: `
