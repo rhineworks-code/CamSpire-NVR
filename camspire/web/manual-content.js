@@ -221,7 +221,9 @@ export const MANUAL = [
   ` },
   { id: 'tag', t: 'Tag im Überblick', k: 'tageszusammenfassung zusammenfassung tag überblick video highlights', h: `
     <p>Unter Ereignisse → <b>„Tag im Überblick“</b> gibt es für jeden Tag einen kurzen Clip mit den Höhepunkten: Titelkarte,
-    dann je Ereignis ein paar Sekunden mit Uhrzeit, Kamera und ggf. KI-Beschreibung. Wichtiges kommt zuerst
+    dann je Ereignis ein paar Sekunden mit Uhrzeit, Kamera und ggf. KI-Beschreibung. Gezeigt wird der Moment rund um das
+    beste Bild des Ereignisses – genau das Bild, zu dem Beschreibung und erkannter Name gehören. Mehrere Ereignisse derselben
+    Kamera kurz hintereinander werden zu einem zusammengefasst. Wichtiges kommt zuerst
     (Klingel, Pakete, Sabotage, Geräusche, bekannte Personen).</p>
     <p>Der Clip entsteht automatisch jeden Abend. Für andere Tage: Tag wählen und „Für diesen Tag erstellen“.
     Einstellungen: <a data-go="detect#d-summary">Tageszusammenfassung</a>.</p>

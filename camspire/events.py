@@ -27,6 +27,7 @@ class ActiveEvent:
         self.best_val = 0.0
         self.best_frame: np.ndarray | None = None
         self.best_box = track.box
+        self.snap_ts = track.first_ts      # Zeitpunkt des Snapshots (bestes Bild) – für die Tageszusammenfassung
         self.top_score = track.max_score
         self.zones: set[str] = set()
         self.last_pub = 0.0
@@ -47,7 +48,7 @@ class ActiveEvent:
                 "stationary": t.stationary, "sub_label": self.sub_label,
                 "sub_score": round(t.face.score, 3) if (t.face and t.face.person_id) else
                 (round(t.plate_score, 3) if self.plate and t.plate_name else None),
-                "lines": sorted(self.lines), "alerts": self.alerts, "plate": self.plate}
+                "lines": sorted(self.lines), "alerts": self.alerts, "plate": self.plate, "snap_ts": self.snap_ts}
 
 
 class EventManager:
@@ -260,6 +261,7 @@ class EventManager:
             ev.best_val = val
             ev.best_frame = frame.copy()
             ev.best_box = t.box
+            ev.snap_ts = t.last_ts or ev.snap_ts
             return True
         return False
 
@@ -305,7 +307,7 @@ class EventManager:
         p = {"id": eid, "camera": cam, "label": label, "grp": grp, "start_ts": ts, "end_ts": ts + duration,
              "top_score": 1.0, "score": 1.0, "box": [round(float(v), 1) for v in (box or (0, 0, 0, 0))],
              "zones": [], "sub_label": sub_label, "sub_score": None, "lines": [], "alerts": alerts or [],
-             "plate": None, "snapshot": snap, "thumb": thumb}
+             "plate": None, "snapshot": snap, "thumb": thumb, "snap_ts": ts}
         self.db.upsert_event(p)
         rec = self.recorders.get(cam)
         if rec:

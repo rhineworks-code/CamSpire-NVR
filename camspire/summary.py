@@ -1,7 +1,8 @@
 """Tageszusammenfassung: „Was war heute los?“ – die Höhepunkte aller Ereignisse eines Tages als ein Clip.
 
-Je Ereignis ein paar Sekunden ab Beginn, einheitlich 1280×720 mit Einblendung (Uhrzeit, Kamera, was), davor
-eine Titelkarte. Kodiert auf der Grafikkarte (NVENC), sonst auf der CPU. Automatisch abends (summary.time)
+Je Ereignis ein paar Sekunden rund um den Moment des Snapshots (dazu passt die KI-Beschreibung), einheitlich
+1280×720 mit Einblendung (Uhrzeit, Kamera, was, Beschreibung), davor eine Titelkarte. Mehrere Ereignisse derselben
+Kamera kurz hintereinander werden zu einem zusammengefasst. Kodiert auf der Grafikkarte (NVENC), sonst auf der CPU. Automatisch abends (summary.time)
 und auf Knopfdruck.
 """
 from __future__ import annotations
@@ -10,6 +11,7 @@ import logging
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import threading
 import time
 from datetime import datetime, timedelta
@@ -89,10 +91,11 @@ class Summaries:
         c = self.cfg
         t0 = datetime.strptime(day, "%Y-%m-%d").timestamp()
         t1 = t0 + 86400
-        rows = self.ctx.db.query("SELECT id, camera, label, grp, start_ts, end_ts, sub_label, description FROM events "
+        rows = self.ctx.db.query("SELECT id, camera, label, grp, start_ts, end_ts, snap_ts, sub_label, description FROM events "
                                  "WHERE start_ts>=? AND start_ts<? ORDER BY start_ts", (t0, t1))
         rows = [r for r in rows if r["grp"] in c.groups or r["label"] in c.groups]
         rows = [r for r in rows if r["camera"] in self.ctx.cfg.cameras]
+        rows = self._merge(rows)
         if len(rows) > c.max_events:
             # Wichtiges zuerst (Klingel, Paket, Sabotage, Geräusche, bekannte Personen), Rest gleichmäßig verteilt
             imp = [r for r in rows if r["grp"] in PRIORITY or r["label"] in PRIORITY or r["sub_label"]]
@@ -104,6 +107,40 @@ class Summaries:
                 keep += [rest[int(i * step)] for i in range(free)]
             rows = sorted(keep, key=lambda r: r["start_ts"])
         return rows
+
+    @staticmethod
+    def _rank(r: dict) -> tuple:
+        return (r["grp"] in PRIORITY or r["label"] in PRIORITY, bool(r["sub_label"]), bool(r["description"]),
+                (r["end_ts"] or r["start_ts"]) - r["start_ts"])
+
+    def _merge(self, rows: list[dict]) -> list[dict]:
+        """Ereignisse derselben Kamera, die sich überschneiden oder kurz aufeinander folgen (< 15 s), zeigen fast immer
+        dasselbe – davon bleibt nur das aussagekräftigste (Klingel/Paket, erkannte Person, Beschreibung, Dauer)."""
+        out: list[dict] = []
+        last: dict[str, dict] = {}          # Kamera -> zuletzt behaltener Eintrag (mit Gruppen-Ende)
+        for r in rows:
+            prev = last.get(r["camera"])
+            if prev and r["start_ts"] - prev["_end"] < 15:
+                prev["_end"] = max(prev["_end"], r["end_ts"] or r["start_ts"])
+                if self._rank(r) > self._rank(prev["_row"]):
+                    out[prev["_idx"]] = r
+                    prev["_row"] = r
+                continue
+            last[r["camera"]] = {"_end": r["end_ts"] or r["start_ts"], "_row": r, "_idx": len(out)}
+            out.append(r)
+        return out
+
+    def _window(self, ev: dict) -> tuple[float, float]:
+        """Ausschnitt rund um den Snapshot – das Bild, zu dem die Beschreibung und der Name gehören.
+        Ältere Ereignisse ohne snap_ts: Mitte des Ereignisses (höchstens 3 s nach Beginn)."""
+        n = self.cfg.seconds
+        s0, s1 = ev["start_ts"], ev["end_ts"] or ev["start_ts"] + n
+        anchor = ev.get("snap_ts") or (s0 + min(3.0, (s1 - s0) / 2))
+        start = anchor - n * 0.45
+        start = max(start, s0 - 1.0)                 # nicht weit vor dem Ereignis beginnen
+        start = min(start, max(s0 - 1.0, s1 - n))    # möglichst nicht über das Ende hinaus
+        start = min(start, anchor - 0.5)             # der Snapshot-Moment ist immer im Ausschnitt
+        return start, start + n
 
     def build(self, day: str, notify: bool = False) -> dict:
         with self.lock:
@@ -132,8 +169,7 @@ class Summaries:
             cams = self.ctx.cfg.cameras
             for i, ev in enumerate(evs):
                 self.progress = f"Ereignis {i + 1} von {len(evs)}"
-                start = ev["start_ts"] - 0.5
-                end = start + self.cfg.seconds
+                start, end = self._window(ev)
                 segs = query_segments(self.ctx.db, ev["camera"], start - 4, end + 1)
                 files = [(s, self.ctx.storage.resolve(s["root"], s["path"])) for s in segs]
                 files = [(s, f) for s, f in files if f.exists()]
@@ -146,7 +182,7 @@ class Summaries:
                 if ev["grp"] == "sound":
                     what = f"Geräusch: {ev['sub_label'] or ev['label']}"
                 cam = cams[ev["camera"]].name if ev["camera"] in cams else ev["camera"]
-                text = f"{time.strftime('%H:%M:%S', time.localtime(ev['start_ts']))}  ·  {cam}  ·  {what}"
+                text = f"{time.strftime('%H:%M:%S', time.localtime(ev.get('snap_ts') or ev['start_ts']))}  ·  {cam}  ·  {what}"
                 out = tmp / f"{i}.mp4"
                 if self._clip(lst, offset, out, text, ev.get("description")):
                     parts.append(out)
@@ -203,8 +239,17 @@ class Summaries:
         if not FONT:
             return ""
         tf = self._txt(tmp, name, text)
-        b = ":box=1:boxcolor=black@0.55:boxborderw=12" if box else ""
-        return f",drawtext=fontfile={FONT}:textfile={tf}:fontcolor=white:fontsize={size}:x=(w-text_w)/2:y={y}{b}"
+        b = ":box=1:boxcolor=black@0.6:boxborderw=12" if box else ""
+        return f",drawtext=fontfile={FONT}:textfile={tf}:fontcolor=white:fontsize={size}:line_spacing=6:x=(w-text_w)/2:y={y}{b}"
+
+    @staticmethod
+    def _wrap(desc: str, width: int = 84, lines: int = 2) -> str:
+        """Beschreibung auf wenige Zeilen umbrechen (vorher lief sie über den Bildrand hinaus)."""
+        out = textwrap.wrap(" ".join(desc.split()), width)
+        if len(out) > lines:
+            out = out[:lines]
+            out[-1] = out[-1][: width - 1].rstrip(" ,.;") + " …"
+        return "\n".join(out)
 
     def _card(self, out: Path, title: str, sub: str) -> None:
         tmp = out.parent
@@ -220,7 +265,8 @@ class Summaries:
         vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0b1020,"
               f"fps={FPS},format=yuv420p" + self._draw(tmp, out.stem + "a.txt", text, "h-th-40", 30))
         if desc:
-            vf += self._draw(tmp, out.stem + "b.txt", desc[:110], "30", 24)
+            # oben, damit die Person im Bild (meist untere Hälfte) frei bleibt
+            vf += self._draw(tmp, out.stem + "b.txt", self._wrap(desc, 84, 2), "26", 21)
         cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
                "-ss", f"{offset:.2f}", "-t", f"{self.cfg.seconds:.2f}", "-vf", vf, *self._enc(), "-pix_fmt", "yuv420p", "-an", str(out)]
         r = subprocess.run(cmd, capture_output=True, timeout=300)
