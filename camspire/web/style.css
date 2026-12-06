@@ -1055,6 +1055,14 @@ svg.glyph text { font: 700 10px/1 ui-monospace, "Cascadia Code", Menlo, Consolas
 .lv-step button:disabled { opacity: .35; }
 .lv-row { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
 .cam.lv-hidden { opacity: .35; }
+/* Drag & Drop im Live-Raster */
+#lv-grid > .cam { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+@media (hover: hover) { #lv-grid > .cam { cursor: grab; } }
+#lv-grid.lv-dragging, #lv-grid.lv-dragging * { cursor: grabbing !important; }
+#lv-grid > .cam.lv-drag { z-index: 20; pointer-events: none; box-shadow: 0 24px 60px rgba(0,0,0,.6), 0 0 0 2px var(--accent); opacity: .92; transition: box-shadow .2s; }
+#lv-grid > .cam.lv-target { outline: 3px dashed var(--accent); outline-offset: -3px; }
+#lv-grid > .cam.lv-target::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--accent) 18%, transparent); pointer-events: none; z-index: 3; }
+.lv-tip { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.4; }
 .lv-arr { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; gap: 6px; z-index: 4; }
 .lv-arr button { background: rgba(10,14,26,.85); border: 1px solid var(--accent); color: var(--text); border-radius: 9px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
 .lv-arr button:disabled { opacity: .35; }

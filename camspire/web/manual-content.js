@@ -88,7 +88,7 @@ export const MANUAL = [
     Bewegungsbereiche ins Bild ein. Das ist ideal, um Zonen und Empfindlichkeit zu überprüfen.</p>
     <p>Über das Zahnrad in der Großansicht kommst du direkt zu den Einstellungen dieser Kamera (nur mit Recht „Einstellungen“).</p>
   ` },
-  { id: 'raster', t: 'Raster: Vorlagen und eigenes Raster', k: 'grid layout spalten reihen anordnung vorlage große kachel aufteilung breite', h: `
+  { id: 'raster', t: 'Raster: Vorlagen, eigenes Raster und Drag & Drop', k: 'grid layout spalten reihen anordnung vorlage große kachel aufteilung breite drag drop ziehen verschieben tauschen', h: `
     <p>Oben rechts auf der Live-Seite öffnet <b>„Raster“</b> die Auswahl. Die Einstellung gilt nur für das jeweilige Gerät,
     du kannst also am PC ein anderes Raster nutzen als auf dem Handy.</p>
     ${FIELDS([
@@ -96,10 +96,11 @@ export const MANUAL = [
       ['Vorlagen', '1, 2 nebeneinander, 2×2, 3×2, 3×3, 4×3, 4×4 sowie Varianten mit großer Kachel: 1 groß + 2, 1 groß + 3, 1 groß + 5, 1 groß + 7 und 2 groß + 4.'],
       ['Eigenes Raster', 'Spalten und Reihen frei von 1 bis 6. Zusätzlich lässt sich die erste Kachel vergrößern: „Große Kachel – Breite“ und „– Höhe“ geben an, über wie viele Spalten und Reihen sie geht.'],
       ['Bild füllt die Kachel', 'Das Bild wird randlos zugeschnitten, statt schwarze Balken zu zeigen. Am Rand kann dabei etwas fehlen.'],
+      ['Drag &amp; Drop', 'Eine Kachel direkt im Raster auf eine andere ziehen – die beiden tauschen ihre Plätze. Am PC mit der Maus ziehen, am Handy oder Tablet <b>kurz gedrückt halten</b>, bis die Kachel sich anhebt, dann ziehen. Die Videos laufen dabei weiter.'],
       ['Kameras anordnen / ausblenden', 'Unter jeder Kachel erscheinen ◀ und ▶ zum Verschieben sowie „ausblenden“. Ausgeblendete Kameras erscheinen nur noch blass in diesem Modus.'],
       ['Reihenfolge zurücksetzen', 'stellt Reihenfolge und Sichtbarkeit wieder auf den Ausgangszustand.'],
     ])}
-    ${TIP('Bei den „groß“-Vorlagen bekommt die <b>erste</b> Kamera in der Reihenfolge die große Kachel. Schiebe also die wichtigste Kamera (z. B. Haustür) mit ◀ ganz nach vorne.')}
+    ${TIP('Bei den „groß“-Vorlagen bekommt die <b>erste</b> Kamera in der Reihenfolge die große Kachel. Zieh also die wichtigste Kamera (z. B. Haustür) einfach auf die große Kachel.')}
     ${NOTE('Auf dem Handy zeigt das Raster höchstens 2 Spalten, damit die Bilder nicht zu klein werden. Passen mehr Kameras nicht auf den Bildschirm, wird gescrollt.')}
   ` },
   { id: 'ptz-live', t: 'Kamera schwenken und zoomen (PTZ)', k: 'ptz steuerkreuz preset zoom verfolgen schwenken neigen', h: `

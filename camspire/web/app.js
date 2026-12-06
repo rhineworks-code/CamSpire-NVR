@@ -361,12 +361,95 @@ pages.live = async () => {
         };
         t.append(bar);
       }
+      t.style.order = i;
       grid.append(t); return t;
     });
     const shown = state.cams.length - cfg.hidden.filter((id) => state.cams.some((c) => c.id === id)).length;
     $('#lv-sub').textContent = shown === state.cams.length ? `${state.cams.length} Kameras` : `${shown} von ${state.cams.length} Kameras`;
     fit();
   };
+  // Drag & Drop: Kachel auf eine andere ziehen tauscht die beiden Plätze (Maus: ziehen, Touch: lange drücken).
+  // Die Reihenfolge wird nur über CSS „order“ geändert – die Streams laufen dabei ungestört weiter.
+  let drag = null, noClick = false;
+  const tileAt = (x, y) => document.elementsFromPoint(x, y).map((n) => n.closest?.('#lv-grid > .cam')).find((n) => n && n !== drag?.t) || null;
+  const autoScroll = (y) => {
+    const sc = innerWidth <= 860 ? document.scrollingElement : main, edge = 70;
+    if (y < edge) sc.scrollBy(0, -14); else if (y > innerHeight - edge) sc.scrollBy(0, 14);
+  };
+  const startDrag = () => {
+    if (!drag) return;
+    drag.on = true;
+    const r = drag.t.getBoundingClientRect();
+    drag.ox = r.left; drag.oy = r.top;
+    drag.t.classList.add('lv-drag'); grid.classList.add('lv-dragging');
+    navigator.vibrate?.(15);
+  };
+  const endDrag = (drop) => {
+    if (!drag) return;
+    clearTimeout(drag.timer);
+    const { t, on, target } = drag;
+    drag = null;
+    grid.classList.remove('lv-dragging');
+    grid.querySelectorAll('.lv-target').forEach((n) => n.classList.remove('lv-target'));
+    if (!on) return;
+    noClick = true; setTimeout(() => { noClick = false; }, 250);
+    t.classList.remove('lv-drag');
+    if (!drop || !target) { t.style.transform = ''; return; }
+    // FLIP: alte Positionen merken, tauschen, sanft an den neuen Platz gleiten lassen
+    const before = new Map(tiles.map((x) => [x, x.getBoundingClientRect()]));
+    const ids = ordered().map((x) => x.id), a = ids.indexOf(t.dataset.cam), b = ids.indexOf(target.dataset.cam);
+    [ids[a], ids[b]] = [ids[b], ids[a]];
+    cfg.order = ids; saveLiveCfg(cfg);
+    const ia = tiles.indexOf(t), ib = tiles.indexOf(target);
+    [tiles[ia], tiles[ib]] = [tiles[ib], tiles[ia]];
+    tiles.forEach((x, i) => { x.style.order = i; });
+    t.style.transform = '';
+    fit();
+    tiles.forEach((x) => {
+      const o = before.get(x), n = x.getBoundingClientRect();
+      if (!o || !n.width) return;
+      x.style.transition = 'none';
+      x.style.transformOrigin = 'top left';
+      x.style.transform = `translate(${o.left - n.left}px, ${o.top - n.top}px) scale(${o.width / n.width}, ${o.height / n.height})`;
+    });
+    requestAnimationFrame(() => requestAnimationFrame(() => tiles.forEach((x) => {
+      x.style.transition = 'transform .28s cubic-bezier(.2,.8,.2,1)'; x.style.transform = '';
+      setTimeout(() => { x.style.transition = ''; x.style.transformOrigin = ''; }, 320);
+    })));
+  };
+  grid.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || tiles.length < 2) return;
+    const t = e.target.closest('#lv-grid > .cam');
+    if (!t || e.target.closest('button, a, input, .lv-arr')) return;
+    const touch = e.pointerType !== 'mouse';
+    drag = { t, x0: e.clientX, y0: e.clientY, on: false, touch, target: null, timer: touch ? setTimeout(startDrag, 380) : null };
+  });
+  const onMove = (e) => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.on) {
+      if (drag.touch) { if (Math.hypot(dx, dy) > 10) endDrag(false); return; }   // Finger bewegt sich: scrollen
+      if (Math.hypot(dx, dy) < 8) return;
+      startDrag();
+    }
+    drag.t.style.transform = `translate(${dx}px, ${dy}px) scale(.96)`;
+    const tg = tileAt(e.clientX, e.clientY);
+    if (tg !== drag.target) {
+      drag.target?.classList.remove('lv-target');
+      drag.target = tg; tg?.classList.add('lv-target');
+    }
+    autoScroll(e.clientY);
+  };
+  addEventListener('pointermove', onMove);
+  const onUp = () => endDrag(true), onCancel = () => endDrag(false);
+  addEventListener('pointerup', onUp);
+  addEventListener('pointercancel', onCancel);
+  // Während des Ziehens am Handy nicht scrollen, kein Kontextmenü beim langen Drücken, kein Klick danach
+  grid.addEventListener('touchmove', (e) => { if (drag?.on) e.preventDefault(); }, { passive: false });
+  grid.addEventListener('contextmenu', (e) => { if (drag) e.preventDefault(); });
+  grid.addEventListener('click', (e) => { if (noClick) { e.stopPropagation(); e.preventDefault(); } }, true);
+  const onKey = (e) => { if (e.key === 'Escape') endDrag(false); };
+  addEventListener('keydown', onKey);
   // Größe: Raster auf die freie Fläche einpassen
   const fit = () => {
     if (!grid.isConnected) return;
@@ -430,6 +513,7 @@ pages.live = async () => {
         </div></div>
       <div class="lv-sec">
         <label class="lv-row"><span>Bild füllt die Kachel</span><button type="button" class="switch ${cfg.fill ? 'on' : ''}" id="lv-fill"></button></label>
+        <p class="lv-tip">Tipp: Kameras einfach per Drag &amp; Drop auf einen anderen Platz ziehen – am Handy lange drücken und ziehen.</p>
         <button class="btn small" id="lv-arrange">${arrange ? '✓ Fertig' : '⇄ Kameras anordnen / ausblenden'}</button>
         ${cfg.hidden.length || cfg.order.length ? '<button class="btn small" id="lv-reset">Reihenfolge zurücksetzen</button>' : ''}
       </div>`;
@@ -457,7 +541,10 @@ pages.live = async () => {
     if (m.type === 'stats') tiles.forEach((t) => t.updateStatus(m.stats.cameras[t.dataset.cam]));
   };
   listeners.add(fn);
-  return () => { listeners.delete(fn); tiles.forEach((t) => t.destroy()); document.removeEventListener('click', close); removeEventListener('resize', fit); ro.disconnect(); };
+  return () => {
+    listeners.delete(fn); tiles.forEach((t) => t.destroy()); document.removeEventListener('click', close); removeEventListener('resize', fit); ro.disconnect();
+    removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp); removeEventListener('pointercancel', onCancel); removeEventListener('keydown', onKey);
+  };
 };
 
 let chimeCtx = null;
