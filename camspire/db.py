@@ -95,7 +95,7 @@ class Database:
         cols = {r[1] for r in self.conn.execute("PRAGMA table_info(events)").fetchall()}
         for col, ddl in (("lines", "TEXT DEFAULT '[]'"), ("alerts", "TEXT DEFAULT '[]'"), ("plate", "TEXT"),
                          ("protected", "INTEGER DEFAULT 0"), ("archived", "TEXT"), ("archive_tries", "INTEGER DEFAULT 0"),
-                         ("ai_check", "TEXT"), ("ai_seen", "TEXT")):
+                         ("ai_check", "TEXT"), ("ai_seen", "TEXT"), ("snap_ts", "REAL")):
             if col not in cols:
                 self.conn.execute(f"ALTER TABLE events ADD COLUMN {col} {ddl}")
         scols = {r[1] for r in self.conn.execute("PRAGMA table_info(segments)").fetchall()}
@@ -127,7 +127,7 @@ class Database:
     # ---- Events -----------------------------------------------------------
     def upsert_event(self, ev: dict[str, Any]) -> None:
         cols = ["id", "camera", "label", "grp", "start_ts", "end_ts", "top_score", "box", "zones",
-                "sub_label", "sub_score", "person_id", "snapshot", "thumb", "face_thumb", "lines", "alerts", "plate"]
+                "sub_label", "sub_score", "person_id", "snapshot", "thumb", "face_thumb", "lines", "alerts", "plate", "snap_ts"]
         vals = []
         for c in cols:
             v = ev.get(c)
