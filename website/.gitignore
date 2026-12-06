@@ -1,6 +1,0 @@
-# Inhalte und Zugangsdaten der laufenden Seite gehören nicht ins Repository
-data/*.php
-data/backups/
-uploads/*
-!uploads/.htaccess
-!uploads/index.html
