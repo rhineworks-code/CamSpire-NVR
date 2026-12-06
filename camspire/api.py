@@ -439,7 +439,7 @@ def create_app(ctx) -> FastAPI:
         return {"enabled": body.enabled}
 
     # ------------------------------------------------------------------ Aufnahmen / Zeitachse
-    from .recorder import export_mp4, hls_playlist, merge_ranges, query_segments
+    from .recorder import SEG_MAX, export_mp4, hls_playlist, merge_ranges, query_segments
 
     def _export(cid: str, start: float, end: float, name: str):
         if end <= start or end - start > 3 * 3600:
@@ -461,8 +461,8 @@ def create_app(ctx) -> FastAPI:
 
     @app.get("/api/timeline")
     def timeline(camera: str, start: float, end: float):
-        segs = db.query("SELECT start_ts, end_ts, event FROM segments WHERE camera=? AND end_ts>? AND start_ts<? "
-                        "ORDER BY start_ts", (camera, start, end))
+        segs = db.query("SELECT start_ts, end_ts, event FROM segments WHERE camera=? AND start_ts>? AND start_ts<? AND end_ts>? "
+                        "ORDER BY start_ts", (camera, start - SEG_MAX, end, start))
         evs = db.query("SELECT id, label, grp, start_ts, end_ts, sub_label, top_score, thumb FROM events "
                        "WHERE camera=? AND COALESCE(end_ts, ?)>? AND start_ts<? ORDER BY start_ts",
                        (camera, time.time(), start, end))
@@ -508,8 +508,8 @@ def create_app(ctx) -> FastAPI:
         hit = _frame_cache.get(key)
         if hit:
             return Response(hit, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=3600"})
-        s = db.one("SELECT root, path, start_ts, end_ts FROM segments WHERE camera=? AND start_ts<=? AND end_ts>? "
-                   "ORDER BY start_ts DESC LIMIT 1", (cid, t, t))
+        s = db.one("SELECT root, path, start_ts, end_ts FROM segments WHERE camera=? AND start_ts>? AND start_ts<=? AND end_ts>? "
+                   "ORDER BY start_ts DESC LIMIT 1", (cid, t - SEG_MAX, t, t))
         if not s:
             raise HTTPException(404, "Keine Aufnahme zu dieser Zeit")
         p = ctx.storage.resolve(s["root"], s["path"])
@@ -565,8 +565,8 @@ def create_app(ctx) -> FastAPI:
         ev["clip"] = None
         if ev.get("end_ts"):
             a, b = _event_range(ev)
-            seg = db.one("SELECT MIN(start_ts) AS s FROM segments WHERE camera=? AND end_ts>? AND start_ts<?",
-                         (ev["camera"], a, b))
+            seg = db.one("SELECT MIN(start_ts) AS s FROM segments WHERE camera=? AND start_ts>? AND start_ts<? AND end_ts>?",
+                         (ev["camera"], a - SEG_MAX, b, a))
             if seg and seg["s"] is not None:
                 ev["clip"] = {"hls": f"/api/cameras/{ev['camera']}/vod.m3u8?start={a:.1f}&end={b:.1f}",
                               "url": f"/api/events/{ev['id']}/clip.mp4", "start": seg["s"],
@@ -752,8 +752,8 @@ def create_app(ctx) -> FastAPI:
             if others and others["n"] == 0:
                 cam = ctx.cfg.cameras.get(ev["camera"])
                 mode = cam.record_mode_effective(rc) if cam else "events"
-                rows = db.query("SELECT id, root, path, bytes FROM segments WHERE camera=? AND end_ts>? AND start_ts<? "
-                                "AND event=1", (ev["camera"], a, b))
+                rows = db.query("SELECT id, root, path, bytes FROM segments WHERE camera=? AND start_ts>? AND start_ts<? AND end_ts>? "
+                                "AND event=1", (ev["camera"], a - SEG_MAX, b, a))
                 if mode == "continuous":
                     for r in rows:
                         db.execute("UPDATE segments SET event=0 WHERE id=?", (r["id"],))

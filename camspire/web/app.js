@@ -710,7 +710,7 @@ pages.events = async () => {
       <select id="f-person"><option value="">Alle Gesichter</option><option value="__known__">Nur bekannte</option><option value="__unknown__">Nur unbekannte</option>
         ${state.persons.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}</option>`).join('')}</select>
     </div>
-    <div class="grid-events" id="evs"></div>
+    <div class="grid-events" id="evs"><div class="empty">Lade Ereignisse …</div></div>
     <div style="text-align:center;margin-top:20px"><button class="btn" id="more" hidden>Ältere laden</button></div>`;
   $('#f-cam').value = f.camera; $('#f-person').value = f.person; $('#f-q').value = f.q;
   const grid = $('#evs'), moreBtn = $('#more'), qx = $('#f-qx'); let oldest = null;

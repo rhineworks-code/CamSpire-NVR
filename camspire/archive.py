@@ -37,10 +37,12 @@ class Archive:
 
     def _mark_segments(self, camera: str) -> None:
         """keep-Markierung der Segmente einer Kamera aus allen geschützten Ereignissen neu berechnen."""
+        from .recorder import SEG_MAX
         self.db.execute("UPDATE segments SET keep=0 WHERE camera=? AND keep=1", (camera,))
         for ev in self.db.query("SELECT start_ts, end_ts FROM events WHERE camera=? AND protected=1", (camera,)):
             a, b = self._range(ev)
-            self.db.execute("UPDATE segments SET keep=1 WHERE camera=? AND end_ts>? AND start_ts<?", (camera, a, b))
+            self.db.execute("UPDATE segments SET keep=1 WHERE camera=? AND start_ts>? AND start_ts<? AND end_ts>?",
+                            (camera, a - SEG_MAX, b, a))
 
     def protect(self, eid: str, on: bool = True, reason: str = "") -> dict:
         ev = self.db.one("SELECT * FROM events WHERE id=?", (eid,))

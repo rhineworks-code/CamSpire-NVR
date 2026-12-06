@@ -23,6 +23,9 @@ from .db import Database
 log = logging.getLogger("camspire.recorder")
 
 SEG_TIME = 2
+# Längste denkbare Segmentdauer (lange Keyframe-Abstände, Aussetzer). Dient als untere Grenze bei Zeitabfragen, damit
+# SQLite den Index (camera, start_ts) als engen Bereich nutzt statt die ganze Historie der Kamera zu durchsuchen.
+SEG_MAX = 600
 FMT = "%Y%m%d%H%M%S"
 
 
@@ -124,7 +127,8 @@ class CameraRecorder:
             self.window.active.add(event_id)
             self.window.close_after = None
         # bereits gespeicherte Segmente (Daueraufnahme) als Ereignis markieren
-        self.db.execute("UPDATE segments SET event=1 WHERE camera=? AND end_ts>? AND event=0", (self.cam.id, start))
+        self.db.execute("UPDATE segments SET event=1 WHERE camera=? AND start_ts>? AND end_ts>? AND event=0",
+                        (self.cam.id, start - SEG_MAX, start))
 
     def event_ended(self, event_id: str, ts: float) -> None:
         with self.lock:
@@ -196,8 +200,8 @@ class CameraRecorder:
 # ---------------------------------------------------------------------- Abfragen & Export
 def query_segments(db: Database, camera: str, start: float, end: float, limit: int = 5000) -> list[dict]:
     return db.query("SELECT id, start_ts, end_ts, root, path, bytes, event FROM segments "
-                    "WHERE camera=? AND end_ts>? AND start_ts<? ORDER BY start_ts LIMIT ?",
-                    (camera, start, end, limit))
+                    "WHERE camera=? AND start_ts>? AND start_ts<? AND end_ts>? ORDER BY start_ts LIMIT ?",
+                    (camera, start - SEG_MAX, end, start, limit))
 
 
 def merge_ranges(segs: list[dict], gap: float = 1.5) -> list[list]:
