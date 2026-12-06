@@ -75,7 +75,9 @@ class Updater:
                 try:
                     cmp = self._gh(f"/compare/{self.current['sha']}...{latest['sha']}")
                     latest["behind"] = cmp.get("ahead_by") or 0
-                    latest["changes"] = [c["commit"]["message"].split("\n")[0] for c in cmp.get("commits") or []][::-1][:15]
+                    subjects = [c["commit"]["message"].split("\n")[0] for c in cmp.get("commits") or []]
+                    # Interne Änderungen (Betreff beginnt mit „[intern]“) erscheinen nicht in „Was ist neu“
+                    latest["changes"] = [m for m in subjects if not m.lower().startswith("[intern]")][::-1][:15]
                 except Exception:
                     latest["changes"] = [msg] if msg else []
                 self._notify(latest)
