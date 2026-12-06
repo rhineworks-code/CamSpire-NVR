@@ -64,10 +64,11 @@ docker compose logs -f camspire
 Danach **http://SERVER:5080** öffnen – beim ersten Start landest du direkt in den **Einstellungen**
 und richtest dort Kameras, MQTT/Home Assistant und alles Weitere ein.
 
-**Updates:** am bequemsten **in der App**: *System → Version & Updates* → „Nach Updates suchen“ →
+**Updates:** am bequemsten **in der App**: *Einstellungen → Updates* → „Nach Updates suchen“ →
 „Jetzt einspielen“ (nur Admins). CamSpire sichert vorher Datenbank und `config.yml` (nach `media/backups/`, die
 letzten 5 bleiben), dann holt ein kleiner **Updater** (Watchtower, Container `camspire-updater`) das neue Image und
-startet CamSpire neu. Nach etwa ein bis zwei Minuten lädt die Seite von selbst neu. Gibt es eine neue Version,
+startet CamSpire neu. Nach etwa ein bis zwei Minuten lädt die Seite von selbst neu. Darunter zeigt die
+**Versionsgeschichte** jede Version zum Aufklappen mit allen Änderungen. Gibt es eine neue Version,
 bekommen Admins eine Push-Meldung und am Menüpunkt *Einstellungen* erscheint ein Punkt (Details unter *Einstellungen → System*).
 
 Der Updater hat als Einziger Zugriff auf Docker, hat keinen Port nach außen und aktualisiert nur CamSpire. Die App
@@ -125,7 +126,7 @@ unter **Releases → „CamSpire Android-App“** bereit:
 * Für die signierte APK einmalig im Repo unter *Settings → Secrets and variables → Actions* anlegen:
   `ANDROID_KEYSTORE_B64` (Signaturschlüssel, Base64) und `ANDROID_KEYSTORE_PASSWORD`. Ohne diese Secrets baut
   GitHub nur eine Test-APK (Artefakt des Laufs).
-* **Updates:** In der App unter *Mein Konto → App* bzw. *System → Version & Updates* „App auf Updates prüfen“
+* **Updates:** In der App unter *Mein Konto → App* bzw. *Einstellungen → Updates* „App auf Updates prüfen“
   (oder lange aufs App-Symbol drücken → „Nach App-Update suchen“). Bei neuer Version lädt der Browser die APK,
   danach die Datei öffnen und „Aktualisieren“ tippen. (Die App installiert bewusst nicht selbst – das stuft
   Google Play Protect als gefährlich ein.) Zusätzlich

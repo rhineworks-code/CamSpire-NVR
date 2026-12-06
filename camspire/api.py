@@ -224,6 +224,16 @@ def create_app(ctx) -> FastAPI:
     def update_status():
         return ctx.updater.status()
 
+    @app.get("/api/update/history")
+    def update_history():
+        # Versionsgeschichte – wird beim Image-Build aus der Git-Historie erzeugt (tools/changelog.py)
+        f = Path(__file__).resolve().parent / "changelog.json"
+        try:
+            versions = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            versions = []
+        return {"current": __version__, "versions": versions}
+
     @app.post("/api/update/check")
     def update_check():
         return ctx.updater.check()

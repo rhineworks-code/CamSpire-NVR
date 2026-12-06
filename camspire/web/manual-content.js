@@ -803,11 +803,14 @@ actions:
       ['Dienste', 'go2rtc, MQTT, NAS und weitere'],
     ])}
   ` },
-  { id: 's-update', t: 'Version & Updates', k: 'update aktualisieren version updater watchtower einspielen', h: `
-    <p><b>„Nach Updates suchen“</b> und <b>„Jetzt einspielen“</b> (nur Admin). CamSpire sichert vorher Datenbank und
+  { id: 's-update', t: 'Updates & Versionsgeschichte', k: 'update aktualisieren version updater watchtower einspielen versionsgeschichte changelog änderungen neu', h: `
+    <p>Unter <b>Einstellungen → Updates</b> (nur Admin) siehst du die installierte und die neueste Version.
+    <b>„Nach Updates suchen“</b> und <b>„Jetzt einspielen“</b>: CamSpire sichert vorher Datenbank und
     <code>config.yml</code> (die letzten 5 Sicherungen bleiben), dann holt der Updater das neue Image und startet CamSpire neu.
     Nach ein bis zwei Minuten lädt die Seite von selbst neu.</p>
     <p>Alternativ auf dem Server: <code>./update.sh</code> oder <code>docker compose pull &amp;&amp; docker compose up -d</code>.</p>
+    <p>Darunter steht die <b>Versionsgeschichte</b>: jede Version zum Aufklappen mit allen Änderungen. Die installierte Version ist markiert,
+    ein noch nicht eingespieltes Update steht als „Neu verfügbar“ ganz oben.</p>
     ${NOTE('Steht nach dem Update weiter die alte Version da: <code>docker logs camspire-updater</code> prüfen. Der Updater muss einmalig mit <code>./update.sh</code> eingerichtet sein.')}
   ` },
   { id: 's-neu', t: 'Kameras neu laden und Neustart', k: 'neu laden neustart restart hängt reload', h: `
@@ -1026,4 +1029,4 @@ docker compose logs -f camspire</pre>
 
 // Welches Kapitel passt zu welchem Einstellungs-Tab (für den Hilfe-Knopf)
 export const TAB_CHAPTER = { cameras: 'cameras', detect: 'detect', faces: 'facecfg', alarm: 'notify#scharf', record: 'record', ha: 'ha',
-  access: 'network', users: 'users', training: 'training', system: 'system', look: 'look', account: 'users#u-konto' };
+  access: 'network', users: 'users', training: 'training', system: 'system', updates: 'system#s-update', look: 'look', account: 'users#u-konto' };

@@ -502,6 +502,20 @@ main { overflow-x: hidden; overflow-x: clip; }   /* clip: kein eigener Scroll-Co
 
 /* Version & Updates */
 #upd .upd-card { margin-bottom: 16px; }
+/* Versionsgeschichte */
+#vhist h3 { margin-bottom: 10px; }
+.vh-item { border-top: 1px solid var(--line); }
+.vh-item:first-of-type { border-top: 0; }
+.vh-item > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 2px; }
+.vh-item > summary::-webkit-details-marker { display: none; }
+.vh-item > summary::before { content: ""; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(-45deg); transition: transform .2s; margin: 0 4px 0 2px; flex: none; }
+.vh-item[open] > summary::before { transform: rotate(45deg); }
+.vh-ver { font-weight: 700; }
+.vh-n { color: var(--muted); font-size: 13px; }
+.vh-date { margin-left: auto; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.vh-item .upd-changes { padding-bottom: 12px; }
+.vh-new .vh-ver { color: var(--accent); }
 #upd .upd-card.has-update { border-color: var(--accent); }
 .upd-changes { margin: 0; padding-left: 20px; color: var(--muted); }
 .upd-changes li { margin: 3px 0; }
