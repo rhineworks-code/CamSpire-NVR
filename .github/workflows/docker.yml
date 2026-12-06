@@ -24,6 +24,11 @@ jobs:
           df -h /
 
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # volle Historie für die Versionsgeschichte
+
+      - name: Versionsgeschichte erzeugen
+        run: python3 tools/changelog.py > camspire/changelog.json && head -c 400 camspire/changelog.json
 
       - uses: docker/setup-buildx-action@v3
 

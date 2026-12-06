@@ -890,10 +890,9 @@ async function updateUnknownBadge(n) {
 // ---------- System
 // Systemzustand (GPU, Erkennung, Speicher, Kameras, Dienste) – angezeigt in Einstellungen → System
 async function systemStatus(root) {
-  root.innerHTML = `<div id="upd"></div><div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>
+  root.innerHTML = `<div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>
     ${can('settings') ? '<div style="margin-top:12px;text-align:right"><button class="btn small" id="clean" title="Alte Aufnahmen nach den eingestellten Regeln sofort löschen">Speicher aufräumen</button></div>' : ''}`;
   const $r = (sel) => $(sel, root);
-  if (state.me?.is_admin) updateCard($r('#upd'));
   const xtra = async () => {
     const box = $r('#xtra'); if (!box || !box.isConnected) return;
     const x = await api('/api/extras').catch(() => null); if (!x) return;
@@ -984,8 +983,7 @@ async function updateCard(box, u) {
       <dt>Neueste</dt><dd>${lat ? `<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
     ${u.error ? `<p style="color:var(--bad);margin:10px 0 0">Prüfung fehlgeschlagen: ${esc(u.error)}</p>` : ''}
     ${cur.sha === 'dev' ? '<p style="color:var(--muted);margin:10px 0 0">Diese Version wurde lokal gebaut – ein Vergleich ist nicht möglich.</p>' : ''}
-    ${u.available ? `<p style="margin:12px 0 6px"><b>Was ist neu${lat.behind ? ` (${lat.behind} Änderungen)` : ''}:</b></p>
-        <ul class="upd-changes">${(lat.changes?.length ? lat.changes : [lat.message]).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
+    ${u.available ? `<p style="margin:12px 0 0"><b>Neue Version verfügbar${lat.behind ? ` (${lat.behind} ${lat.behind === 1 ? 'Änderung' : 'Änderungen'})` : ''}</b> – was neu ist, steht unten in der Versionsgeschichte.</p>`
       : lat && cur.sha !== 'dev' ? '<p style="color:var(--ok);margin:12px 0 0">✓ Neueste Version installiert</p>' : ''}
     ${!u.configured ? '<p style="color:var(--muted);margin:10px 0 0">Der Updater ist noch nicht eingerichtet: einmalig <code>./update.sh</code> auf dem Server ausführen.</p>' : ''}
     <div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -999,6 +997,38 @@ async function updateCard(box, u) {
   };
   const ap = $('#upd-apply', box);
   if (ap) ap.onclick = () => applyUpdate(u);
+}
+// Einstellungen → Updates: Update-Karte und aufklappbare Versionsgeschichte
+const cleanChange = (x) => String(x || '').replace(/\s*\(#\d+\)\s*$/, '').replace(/\s*\(\d+\.\d+\.\d+\)\s*$/, '');
+async function updatesTab(root) {
+  root.innerHTML = '<div id="upd"></div><div class="card" id="vhist"><h3>Versionsgeschichte</h3><p class="muted">Lade …</p></div>';
+  const box = $('#upd', root);
+  const [u, h] = await Promise.all([api('/api/update').catch(() => null), api('/api/update/history').catch(() => null)]);
+  await updateCard(box, u || undefined);
+  const el = $('#vhist', root);
+  if (!el?.isConnected) return;
+  const list = h?.versions || [];
+  const fmtD = (d) => (d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
+  const ul = (xs) => `<ul class="upd-changes">${xs.map((x) => `<li>${esc(cleanChange(x))}</li>`).join('')}</ul>`;
+  const pending = u?.available && u.latest ? (u.latest.changes?.length ? u.latest.changes : [u.latest.message]).filter(Boolean) : [];
+  let html = '';
+  if (pending.length) {
+    html += `<details class="vh-item vh-new" open><summary><span class="vh-ver">Neu verfügbar</span><span class="pill ok">noch nicht installiert</span>
+      <span class="vh-date">${esc(fmtD(u.latest.date))}</span></summary>${ul(pending)}</details>`;
+  }
+  list.forEach((v, i) => {
+    const cur = v.version === h.current;
+    html += `<details class="vh-item${cur ? ' vh-cur' : ''}"${cur || (!pending.length && i === 0) ? ' open' : ''}>
+      <summary><span class="vh-ver">Version ${esc(v.version)}</span>${cur ? '<span class="pill ok">installiert</span>' : ''}
+        <span class="vh-n">${v.changes.length} ${v.changes.length === 1 ? 'Änderung' : 'Änderungen'}</span><span class="vh-date">${esc(fmtD(v.date))}</span></summary>${ul(v.changes)}</details>`;
+  });
+  el.innerHTML = `<h3>Versionsgeschichte</h3>${html || '<p class="muted">Für diese Version liegt keine Versionsgeschichte vor (lokal gebaut).</p>'}
+    ${list.length > 12 ? '<button class="btn small" id="vh-all" style="margin-top:10px">Ältere Versionen anzeigen</button>' : ''}`;
+  if (list.length > 12) {
+    const items = $$('.vh-item:not(.vh-new)', el);
+    items.slice(12).forEach((d) => { d.hidden = true; });
+    $('#vh-all', el).onclick = (ev) => { items.forEach((d) => { d.hidden = false; }); ev.currentTarget.remove(); };
+  }
 }
 async function applyUpdate(u) {
   if (!confirm('Update jetzt einspielen?\n\nVorher werden Datenbank und Einstellungen gesichert. CamSpire ist etwa ein bis zwei Minuten nicht erreichbar, Aufnahmen pausieren so lange.')) return;
@@ -1106,7 +1136,7 @@ async function route() {
 }
 window.addEventListener('hashchange', route);
 
-function helpers() { return { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig, camTile, state, can, systemStatus }; }
+function helpers() { return { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig, camTile, state, can, systemStatus, updatesTab }; }
 pages.history = () => {
   const q = new URLSearchParams(location.hash.split('?')[1] || '');
   return historyPage(helpers(), Object.fromEntries(q));

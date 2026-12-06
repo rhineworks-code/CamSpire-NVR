@@ -10,3 +10,6 @@ android/app/build/
 android/build/
 android/local.properties
 android/app/google-services.json
+
+# wird beim Image-Build erzeugt (tools/changelog.py)
+camspire/changelog.json

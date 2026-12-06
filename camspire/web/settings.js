@@ -118,6 +118,7 @@ const TAB_SHORT = { manual: 'Handbuch', alarm: 'Alarm & Kennz.', record: 'Aufnah
 const TAB_ICON = {
   manual: '<path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-5a2 2 0 0 0-2 2"/><path d="M20 4v14h-6"/>',
   system: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  updates: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/><path d="M12 8v4l3 2"/>',
   look: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-1-1.5-1-2.5 1-1.5 2-1.5h2a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
   training: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 8h6v6H7zM16 16l3 3"/>',
   cameras: '<path d="M3 7h12v10H3zM15 10l6-3v10l-6-3"/>',
@@ -140,6 +141,7 @@ export async function settingsPage(helpers, editId = null) {
   if (canCfg) tabs.push(['cameras', 'Kameras'], ['detect', 'Erkennung'], ['faces', 'Gesichter'], ['alarm', 'Alarm & Kennzeichen'], ['record', 'Aufnahme & Speicher'], ['ha', 'Home Assistant'], ['access', 'Netzwerk']);
   if (me.is_admin) tabs.push(['users', 'Benutzer'], ['training', 'Trainingsdaten']);
   if (me.is_admin || me.perms.includes('system')) tabs.push(['system', 'System']);
+  if (me.is_admin) tabs.push(['updates', 'Updates']);
   tabs.push(['look', 'Darstellung'], ['account', 'Mein Konto'], ['manual', 'Handbuch']);
   const my = H.state.navSeq;
   if (canCfg) await load();
@@ -205,7 +207,7 @@ export async function settingsPage(helpers, editId = null) {
 function renderTab() {
   const el = H.$('#stab');
   const r = { cameras: tabCameras, detect: tabDetect, faces: tabFaces, alarm: tabAlarm, record: tabRecord, ha: tabHA, access: tabAccess,
-    users: usersTab, account: accountTab, system: tabSystem, look: tabLook, training: tabTraining,
+    users: usersTab, account: accountTab, system: tabSystem, look: tabLook, training: tabTraining, updates: (e) => H.updatesTab(e),
     manual: (e) => { const t = S.manualTarget; S.manualTarget = null; manualTab(e, H, t); } }[S.tab];
   H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
   const tab = S.tab;

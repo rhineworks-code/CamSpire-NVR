@@ -35,7 +35,7 @@ const EN = {
   Speicher: 'Storage', GPU: 'GPU', Leistung: 'Performance', Dienste: 'Services', Temperatur: 'Temperature', 'Video-Decoder': 'Video decoder',
   Auflösung: 'Resolution', Dekodierung: 'Decoding', 'Bilder/s': 'Frames/s', 'KI/s': 'AI/s', Bewegung: 'Motion', Aufnahme: 'Recording',
   'Speicher aufräumen': 'Clean up storage', Warteschlange: 'Queue', Inferenzen: 'Inferences', 'Aktive Ereignisse': 'Active events',
-  'Letzte Ereignisse': 'Recent events', 'Älteste Aufnahme': 'Oldest recording', 'Frei lokal': 'Free (local)', 'Version & Updates': 'Version & updates',
+  'Letzte Ereignisse': 'Recent events', 'Älteste Aufnahme': 'Oldest recording', 'Frei lokal': 'Free (local)', 'Version & Updates': 'Version & updates', 'Versionsgeschichte': 'Version history', 'Neu verfügbar': 'New version available', 'noch nicht installiert': 'not installed yet', 'installiert': 'installed', 'Ältere Versionen anzeigen': 'Show older versions', 'Updates': 'Updates', 'Änderung': 'change', 'Änderungen': 'changes',
   'Nach Updates suchen': 'Check for updates', '✓ Neueste Version installiert': '✓ Latest version installed',
   // Einstellungs-Reiter
   Erkennung: 'Detection', 'Alarm & Kennzeichen': 'Alarm & plates', 'Aufnahme & Speicher': 'Recording & storage', 'Home Assistant': 'Home Assistant',
