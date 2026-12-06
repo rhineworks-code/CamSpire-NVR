@@ -1061,16 +1061,17 @@ async function systemStatus(root) {
 const shortSha = (s) => (s && s !== 'dev' ? s.slice(0, 7) : s || '–');
 const fmtIso = (d) => (d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '');
 function updateBadge(u) { const b = $('#nav-update'); if (b) { b.hidden = !u?.available; b.title = 'Update verfügbar'; } }
-async function updateCard(box, u) {
-  try { u = u || await api('/api/update'); } catch (e) { box.innerHTML = ''; return; }
+async function updateCard(box, u, onChange) {
+  try { u = u || await api('/api/update'); } catch (e) { box.innerHTML = ''; onChange?.(null); return; }
   updateBadge(u);
   const cur = u.current, lat = u.latest;
   box.innerHTML = `<div class="card upd-card${u.available ? ' has-update' : ''}"><h3>Version & Updates</h3>
     <dl class="kv"><dt>Installiert</dt><dd>${esc(cur.version)} · <code>${esc(shortSha(cur.sha))}</code> ${esc(fmtIso(cur.date))}</dd>
-      <dt>Neueste</dt><dd>${lat ? `<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
+      <dt>Neueste</dt><dd>${lat ? `${pendingVersion(u) ? `${esc(pendingVersion(u))} · ` : ''}<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
     ${u.error ? `<p style="color:var(--bad);margin:10px 0 0">Prüfung fehlgeschlagen: ${esc(u.error)}</p>` : ''}
     ${cur.sha === 'dev' ? '<p style="color:var(--muted);margin:10px 0 0">Diese Version wurde lokal gebaut – ein Vergleich ist nicht möglich.</p>' : ''}
-    ${u.available ? `<p style="margin:12px 0 0"><b>Neue Version verfügbar${lat.behind ? ` (${lat.behind} ${lat.behind === 1 ? 'Änderung' : 'Änderungen'})` : ''}</b> – was neu ist, steht unten in der Versionsgeschichte.</p>`
+    ${u.available ? `<p style="margin:12px 0 6px"><b>Was ist neu${lat.behind ? ` (${lat.behind} ${lat.behind === 1 ? 'Änderung' : 'Änderungen'})` : ''}:</b></p>
+        <ul class="upd-changes">${pendingChanges(u).map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
       : lat && cur.sha !== 'dev' ? '<p style="color:var(--ok);margin:12px 0 0">✓ Neueste Version installiert</p>' : ''}
     ${!u.configured ? '<p style="color:var(--muted);margin:10px 0 0">Der Updater ist noch nicht eingerichtet: einmalig <code>./update.sh</code> auf dem Server ausführen.</p>' : ''}
     <div class="row" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
@@ -1079,43 +1080,50 @@ async function updateCard(box, u) {
       ${isAndroidApp() ? `<a class="btn" href="${appUpdateUrl}">App auf Updates prüfen</a>` : ''}</div></div>`;
   $('#upd-check', box).onclick = async (ev) => {
     ev.currentTarget.disabled = true;
-    try { const r = await api('/api/update/check', { method: 'POST' }); toast(r.error ? esc(r.error) : r.available ? 'Update verfügbar!' : 'Keine neue Version'); updateCard(box, r); }
-    catch (e) { toast(esc(e.message)); updateCard(box); }
+    try { const r = await api('/api/update/check', { method: 'POST' }); toast(r.error ? esc(r.error) : r.available ? 'Update verfügbar!' : 'Keine neue Version'); updateCard(box, r, onChange); }
+    catch (e) { toast(esc(e.message)); updateCard(box, undefined, onChange); }
   };
   const ap = $('#upd-apply', box);
   if (ap) ap.onclick = () => applyUpdate(u);
+  onChange?.(u);
 }
 // Einstellungen → Updates: Update-Karte und aufklappbare Versionsgeschichte
 const cleanChange = (x) => String(x || '').replace(/\s*\(#\d+\)\s*$/, '').replace(/\s*\(\d+\.\d+\.\d+\)\s*$/, '');
+// Versionsnummer eines noch nicht installierten Updates (steht im Betreff, z. B. „… (1.30.0) (#72)“)
+const pendingVersion = (u) => { for (const x of [u?.latest?.message, ...(u?.latest?.changes || [])]) { const m = String(x || '').match(/\((\d+\.\d+\.\d+)\)(?:\s*\(#\d+\))?\s*$/); if (m) return m[1]; } return ''; };
+// Änderungen eines noch nicht installierten Updates, aufgeteilt wie in der Versionsgeschichte („a; b“ → zwei Punkte)
+const pendingChanges = (u) => (u?.available && u.latest ? (u.latest.changes?.length ? u.latest.changes : [u.latest.message]) : [])
+  .filter(Boolean).flatMap((x) => cleanChange(x).split(/;\s+/)).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1));
 async function updatesTab(root) {
   root.innerHTML = '<div id="upd"></div><div class="card" id="vhist"><h3>Versionsgeschichte</h3><p class="muted">Lade …</p></div>';
   const box = $('#upd', root);
   const [u, h] = await Promise.all([api('/api/update').catch(() => null), api('/api/update/history').catch(() => null)]);
-  await updateCard(box, u || undefined);
-  const el = $('#vhist', root);
-  if (!el?.isConnected) return;
   const list = h?.versions || [];
   const fmtD = (d) => (d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
   const ul = (xs) => `<ul class="upd-changes">${xs.map((x) => `<li>${esc(cleanChange(x))}</li>`).join('')}</ul>`;
-  const pending = u?.available && u.latest ? (u.latest.changes?.length ? u.latest.changes : [u.latest.message]).filter(Boolean) : [];
-  let html = '';
-  if (pending.length) {
-    html += `<details class="vh-item vh-new" open><summary><span class="vh-ver">Neu verfügbar</span><span class="pill ok">noch nicht installiert</span>
-      <span class="vh-date">${esc(fmtD(u.latest.date))}</span></summary>${ul(pending)}</details>`;
-  }
-  list.forEach((v, i) => {
-    const cur = v.version === h.current;
-    html += `<details class="vh-item${cur ? ' vh-cur' : ''}"${cur || (!pending.length && i === 0) ? ' open' : ''}>
-      <summary><span class="vh-ver">Version ${esc(v.version)}</span>${cur ? '<span class="pill ok">installiert</span>' : ''}
-        <span class="vh-n">${v.changes.length} ${v.changes.length === 1 ? 'Änderung' : 'Änderungen'}</span><span class="vh-date">${esc(fmtD(v.date))}</span></summary>${ul(v.changes)}</details>`;
-  });
-  el.innerHTML = `<h3>Versionsgeschichte</h3>${html || '<p class="muted">Für diese Version liegt keine Versionsgeschichte vor (lokal gebaut).</p>'}
-    ${list.length > 12 ? '<button class="btn small" id="vh-all" style="margin-top:10px">Ältere Versionen anzeigen</button>' : ''}`;
-  if (list.length > 12) {
-    const items = $$('.vh-item:not(.vh-new)', el);
-    items.slice(12).forEach((d) => { d.hidden = true; });
-    $('#vh-all', el).onclick = (ev) => { items.forEach((d) => { d.hidden = false; }); ev.currentTarget.remove(); };
-  }
+  let showAll = false;
+  // Versionsgeschichte – wird nach jeder Update-Prüfung neu gezeichnet, damit „Neu verfügbar“ immer stimmt
+  const renderHistory = (u) => {
+    const el = $('#vhist', root);
+    if (!el?.isConnected) return;
+    const pending = pendingChanges(u);
+    let html = '';
+    if (pending.length) {
+      html += `<details class="vh-item vh-new" open><summary><span class="vh-ver">${pendingVersion(u) ? `Version ${esc(pendingVersion(u))}` : 'Neu verfügbar'}</span><span class="pill ok">neu – noch nicht installiert</span>
+        <span class="vh-n">${pending.length} ${pending.length === 1 ? 'Änderung' : 'Änderungen'}</span><span class="vh-date">${esc(fmtD(u.latest.date))}</span></summary>${ul(pending)}</details>`;
+    }
+    list.forEach((v, i) => {
+      const cur = v.version === h.current;
+      html += `<details class="vh-item${cur ? ' vh-cur' : ''}"${(cur && !pending.length) || (!pending.length && i === 0) ? ' open' : ''}${i >= 12 && !showAll ? ' hidden' : ''}>
+        <summary><span class="vh-ver">Version ${esc(v.version)}</span>${cur ? '<span class="pill ok">installiert</span>' : ''}
+          <span class="vh-n">${v.changes.length} ${v.changes.length === 1 ? 'Änderung' : 'Änderungen'}</span><span class="vh-date">${esc(fmtD(v.date))}</span></summary>${ul(v.changes)}</details>`;
+    });
+    el.innerHTML = `<h3>Versionsgeschichte</h3>${html || '<p class="muted">Für diese Version liegt keine Versionsgeschichte vor (lokal gebaut).</p>'}
+      ${list.length > 12 && !showAll ? '<button class="btn small" id="vh-all" style="margin-top:10px">Ältere Versionen anzeigen</button>' : ''}`;
+    const all = $('#vh-all', el);
+    if (all) all.onclick = () => { showAll = true; $$('.vh-item[hidden]', el).forEach((d) => { d.hidden = false; }); all.remove(); };
+  };
+  await updateCard(box, u || undefined, renderHistory);
 }
 async function applyUpdate(u) {
   if (!confirm('Update jetzt einspielen?\n\nVorher werden Datenbank und Einstellungen gesichert. CamSpire ist etwa ein bis zwei Minuten nicht erreichbar, Aufnahmen pausieren so lange.')) return;
