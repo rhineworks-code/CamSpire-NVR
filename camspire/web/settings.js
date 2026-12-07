@@ -211,9 +211,13 @@ function renderTab() {
     manual: (e) => { const t = S.manualTarget; S.manualTarget = null; manualTab(e, H, t); } }[S.tab];
   H.$('#savebar').hidden = !['cameras', 'detect', 'faces', 'alarm', 'record', 'ha', 'access'].includes(S.tab) || !dirty();
   const tab = S.tab;
+  el.classList.toggle('cols', COL_TABS.includes(tab));
   if (tab !== 'system') { statusStop?.(); statusStop = null; clearInterval(logTimer); }
   Promise.resolve(r(el)).then(() => { if (S.tab === tab) foldCards(el, tab); });
 }
+
+// Formular-Reiter: auf großen Bildschirmen mehrspaltig (siehe #stab.cols im CSS)
+const COL_TABS = ['detect', 'faces', 'alarm', 'record', 'ha', 'access', 'look', 'account'];
 
 // Handy: lange Seiten als aufklappbare Abschnitte – nur der Titel ist sichtbar, ein Tipp klappt auf.
 const FOLD_TABS = ['detect', 'record', 'alarm', 'ha', 'faces'];
