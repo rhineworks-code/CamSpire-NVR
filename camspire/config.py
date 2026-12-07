@@ -233,6 +233,8 @@ class GenAiCfg(BaseModel):
     verify_wait: int = 10
     groups: list[str] = Field(default_factory=lambda: ["person", "vehicle", "animal", "package", "doorbell"])
     push_update: bool = True      # Push-Meldung durch die Beschreibung ersetzen, sobald sie fertig ist
+    prefix_camera: bool = True    # Kameranamen vor jede Beschreibung setzen („Kamera Hoftor: …“)
+    prefix_names: bool = True     # erkannte Personen immer nennen – fehlt der Name im Satz, wird er vorangestellt
     timeout: int = 120            # s – das erste Laden des Modells kann dauern
     num_ctx: int = 4096           # Kontextlänge (Ollama): klein halten, sonst passt das Modell nicht mehr in den Grafikspeicher
 

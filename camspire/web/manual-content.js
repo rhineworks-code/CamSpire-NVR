@@ -531,6 +531,8 @@ docker exec ollama ollama pull qwen2.5vl:3b</pre>
       ['API-Schlüssel', 'nur für Server, die einen verlangen'],
       ['Für', 'bei welchen Ereignissen beschrieben wird'],
       ['Push-Meldung ergänzen', 'ersetzt die Meldung still, sobald die Beschreibung fertig ist'],
+      ['Kameranamen voranstellen', 'setzt den Kameranamen vor jede Beschreibung, z. B. „Kamera Hoftor: …“ – zuverlässig, auch wenn das Modell die Anweisung vergisst'],
+      ['Erkannte Personen immer nennen', 'kommt der Name einer erkannten Person im Satz nicht vor, wird er vorangestellt: „Kamera Hoftor · Melanie: Eine Frau öffnet das Tor.“'],
       ['Erkennung prüfen', 'die KI schaut sich jede neue Erkennung im Bildausschnitt an: Fehlalarme werden markiert, falsche Zuordnungen (Person/Tier) korrigiert'],
       ['Push erst nach Prüfung', 'die Meldung kommt 1–3 s später, dafür ohne Fehlalarme. Wartet höchstens 10 s, dann wird ungeprüft gemeldet.'],
       ['Grafikkarte prüfen', 'zeigt, wie viel des Modells im Grafikspeicher liegt (grün = 100 %). Ist ein Teil auf dem Prozessor, wird es deutlich langsamer. „Laden &amp; prüfen“ lädt das Modell vorher.'],

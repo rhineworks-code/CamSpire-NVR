@@ -981,6 +981,8 @@ def create_app(ctx) -> FastAPI:
             raise HTTPException(502, "Server nicht erreichbar – Adresse prüfen (vom CamSpire-Container aus, z. B. http://IP:11434)")
         except Exception as e:
             raise HTTPException(502, f"{type(e).__name__}: {e}")
+        from .genai import finalize
+        text = finalize(text, {"names": example, "camera": cam_name}, c)
         if not text:
             raise HTTPException(502, "Das Modell hat eine leere Antwort geliefert. Unterstützt es Bilder (vision)? "
                                      "Ggf. Ollama aktualisieren oder ein anderes Modell wählen.")
