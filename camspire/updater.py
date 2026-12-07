@@ -70,6 +70,16 @@ class Updater:
             msg = ((run.get("head_commit") or {}).get("message") or "").split("\n")[0]
             latest = {"sha": run["head_sha"], "date": run.get("updated_at"), "message": msg, "changes": [], "behind": 0,
                       "checked_at": time.time()}
+            # Versionsnummer direkt aus dem Code des neuesten Builds lesen – unabhängig davon,
+            # ob sie im Commit-Text steht
+            try:
+                f = self._gh(f"/contents/camspire/__init__.py?ref={latest['sha']}")
+                import base64, re
+                m = re.search(r'__version__\s*=\s*["\']([^"\']+)', base64.b64decode(f.get("content") or "").decode())
+                if m:
+                    latest["version"] = m.group(1)
+            except Exception:
+                pass
             self.latest = latest
             if self.available:
                 try:
