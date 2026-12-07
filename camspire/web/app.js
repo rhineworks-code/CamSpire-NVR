@@ -1202,7 +1202,7 @@ async function updateCard(box, u, onChange) {
   const cur = u.current, lat = u.latest;
   box.innerHTML = `<div class="card upd-card${u.available ? ' has-update' : ''}"><h3>Version & Updates</h3>
     <dl class="kv"><dt>Installiert</dt><dd>${esc(cur.version)} · <code>${esc(shortSha(cur.sha))}</code> ${esc(fmtIso(cur.date))}</dd>
-      <dt>Neueste</dt><dd>${lat ? `${pendingVersion(u) ? `${esc(pendingVersion(u))} · ` : ''}<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
+      <dt>Neueste</dt><dd>${lat ? `${lat.version || pendingVersion(u) ? `${esc(lat.version || pendingVersion(u))} · ` : ''}<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
     ${u.error ? `<p style="color:var(--bad);margin:10px 0 0">Prüfung fehlgeschlagen: ${esc(u.error)}</p>` : ''}
     ${cur.sha === 'dev' ? '<p style="color:var(--muted);margin:10px 0 0">Diese Version wurde lokal gebaut – ein Vergleich ist nicht möglich.</p>' : ''}
     ${u.available ? `<p style="margin:12px 0 6px"><b>Was ist neu${lat.behind ? ` (${lat.behind} ${lat.behind === 1 ? 'Änderung' : 'Änderungen'})` : ''}:</b></p>
@@ -1225,7 +1225,7 @@ async function updateCard(box, u, onChange) {
 // Einstellungen → Updates: Update-Karte und aufklappbare Versionsgeschichte
 const cleanChange = (x) => String(x || '').replace(/\s*\(#\d+\)\s*$/, '').replace(/\s*\(\d+\.\d+\.\d+\)\s*$/, '');
 // Versionsnummer eines noch nicht installierten Updates (steht im Betreff, z. B. „… (1.30.0) (#72)“)
-const pendingVersion = (u) => { for (const x of [u?.latest?.message, ...(u?.latest?.changes || [])]) { const m = String(x || '').match(/\((\d+\.\d+\.\d+)\)(?:\s*\(#\d+\))?\s*$/); if (m) return m[1]; } return ''; };
+const pendingVersion = (u) => { if (u?.latest?.version && u.available) return u.latest.version; for (const x of [u?.latest?.message, ...(u?.latest?.changes || [])]) { const m = String(x || '').match(/\((\d+\.\d+\.\d+)\)(?:\s*\(#\d+\))?\s*$/); if (m) return m[1]; } return ''; };
 // Änderungen eines noch nicht installierten Updates, aufgeteilt wie in der Versionsgeschichte („a; b“ → zwei Punkte)
 const pendingChanges = (u) => (u?.available && u.latest ? (u.latest.changes?.length ? u.latest.changes : [u.latest.message]) : [])
   .filter(Boolean).flatMap((x) => cleanChange(x).split(/;\s+/)).filter(Boolean).map((x) => x[0].toUpperCase() + x.slice(1));
