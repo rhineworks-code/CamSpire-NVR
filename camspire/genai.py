@@ -119,13 +119,23 @@ class GenAi:
         url = c.url.rstrip("/")
         t0 = time.time()
         if c.provider == "ollama":
-            r = httpx.post(f"{url}/api/generate", timeout=to, json={
-                "model": c.model, "prompt": prompt, "images": [img], "stream": False,
-                "options": {"temperature": 0.1, "num_predict": max_tokens, "num_ctx": max(1024, c.num_ctx)},
-                "keep_alive": "30m"})
+            body = {"model": c.model, "prompt": prompt, "images": [img], "stream": False,
+                    "options": {"temperature": 0.1, "num_predict": max_tokens, "num_ctx": max(1024, c.num_ctx)},
+                    "keep_alive": "30m",
+                    # Modelle mit Denkmodus (z. B. Gemma 4, Qwen3) verbrauchen sonst die ganze
+                    # Antwortlänge fürs „Nachdenken“ – übrig bleibt eine leere Beschreibung
+                    "think": False}
+            r = httpx.post(f"{url}/api/generate", timeout=to, json=body)
+            if r.status_code == 400 and "think" in r.text.lower():
+                body.pop("think")                      # ältere Ollama-Versionen / Modelle ohne Denkmodus
+                r = httpx.post(f"{url}/api/generate", timeout=to, json=body)
             if r.status_code != 200:
                 raise RuntimeError(f"Ollama {r.status_code}: {r.text[:200]}")
-            text = r.json().get("response", "")
+            data = r.json()
+            text = data.get("response", "")
+            if not text.strip() and data.get("thinking"):
+                raise RuntimeError("Das Modell hat nur „nachgedacht“ und keine Antwort geliefert – "
+                                   "bitte Ollama aktualisieren oder ein Modell ohne Denkmodus wählen")
         else:
             base = url if url.endswith("/v1") else f"{url}/v1"
             headers = {"Authorization": f"Bearer {c.api_key}"} if c.api_key else {}

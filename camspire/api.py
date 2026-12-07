@@ -981,6 +981,9 @@ def create_app(ctx) -> FastAPI:
             raise HTTPException(502, "Server nicht erreichbar – Adresse prüfen (vom CamSpire-Container aus, z. B. http://IP:11434)")
         except Exception as e:
             raise HTTPException(502, f"{type(e).__name__}: {e}")
+        if not text:
+            raise HTTPException(502, "Das Modell hat eine leere Antwort geliefert. Unterstützt es Bilder (vision)? "
+                                     "Ggf. Ollama aktualisieren oder ein anderes Modell wählen.")
         gpu = None
         try:
             gpu = await asyncio.to_thread(ctx.genai.gpu_status, c.url, c.model)
