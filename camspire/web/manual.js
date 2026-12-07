@@ -152,6 +152,15 @@ export function manualTab(el, H, target = null) {
       </div>`).join('');
   };
 
+  // Zurück an den Seitenanfang – so bleiben die Einstellungs-Reiter sichtbar. Nur scrollen,
+  // wenn man schon weiter unten ist (beim ersten Öffnen springt nichts).
+  const toTop = () => {
+    if (el.getBoundingClientRect().top >= 0) return;
+    const main = document.querySelector('main');
+    if (main && main.scrollTop) main.scrollTo({ top: 0 });
+    (document.scrollingElement || document.documentElement).scrollTo({ top: 0 });
+  };
+
   const home = () => {
     st.ch = null; st.sec = null; remember(); renderToc();
     body.innerHTML = `
@@ -163,7 +172,7 @@ export function manualTab(el, H, target = null) {
       <h2 class="man-h2">Häufige Fragen</h2>
       <div class="man-quick">${[['notify', 'kein-push'], ['faq', 'q-fehlalarme'], ['live', 'schwarz'], ['faces', 'auswertung'], ['live', 'raster'], ['detect', 'd-genai'], ['record', 'r-ort'], ['faq', 'q-sabotage-nacht']]
         .map(([c, s]) => { const x = INDEX.find((e) => e.ch.id === c && e.s.id === s); return x ? `<a href="#" data-ch="${c}" data-sec="${s}">${x.s.t}</a>` : ''; }).join('')}</div>`;
-    el.scrollIntoView?.({ block: 'start' });
+    toTop();
   };
 
   const chapter = (id, sec = null, words = null) => {
@@ -183,7 +192,7 @@ export function manualTab(el, H, target = null) {
     if (words) { const f = markDom(body, rxFor(words)); const inSec = target?.querySelector('mark.man-hit'); target = inSec || target || f; }
     requestAnimationFrame(() => {
       if (target) { target.scrollIntoView({ block: 'center' }); if (target.classList.contains('man-sec')) { target.classList.add('flash'); setTimeout(() => target.classList.remove('flash'), 1600); } }
-      else el.scrollIntoView?.({ block: 'start' });
+      else toTop();
     });
   };
 
