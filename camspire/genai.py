@@ -167,12 +167,14 @@ class GenAi:
         row = self.ctx.db.one("SELECT ai_check FROM events WHERE id=?", (ev["id"],))
         if row and row["ai_check"] == "no":
             return                                   # laut Prüfung nichts zu sehen – keine Beschreibung erfinden
-        prompt = render_prompt(self.cfg.prompt, self.context(ev["id"]))
+        info = self.context(ev["id"])
+        prompt = render_prompt(self.cfg.prompt, info)
         if "eindeutig" not in prompt:
             prompt += " Beschreibe nur, was eindeutig zu sehen ist; Schatten und dunkle Stellen sind keine Personen."
         text = self.describe_image(path.read_bytes(), prompt)
         if not text:
             return
+        text = finalize(text, info, self.cfg)
         self.done += 1
         self.last_error = None
         db = self.ctx.db
@@ -267,6 +269,33 @@ def render_prompt(prompt: str, info: dict) -> str:
     for k, v in rep.items():
         prompt = prompt.replace(k, v)
     return " ".join(prompt.split())
+
+
+def finalize(text: str, info: dict, c) -> str:
+    """Kameranamen und erkannte Personen verlässlich in die Beschreibung bringen – kleine Modelle
+    vergessen solche Vorgaben aus der Anweisung oft. Ergebnis z. B. „Kamera Hoftor: Melanie öffnet das Tor.“
+    oder, wenn das Modell den Namen nicht verwendet hat, „Kamera Hoftor · Melanie: Eine Frau öffnet das Tor.“"""
+    t = (text or "").strip()
+    if not t:
+        return t
+    cam = (info.get("camera") or "").strip()
+    head = []
+    if cam and getattr(c, "prefix_camera", True):
+        # Hat das Modell den Kameranamen schon selbst vorangestellt? Dann nicht doppelt.
+        low = t.lower()
+        for p in (cam.lower(), cam.lower().removeprefix("kamera ").strip()):
+            if p and low.startswith(p):
+                t = t[len(p):].lstrip(" :–-·,").strip()
+                break
+        head.append(cam)
+    names = [n for n in (info.get("names") or []) if n]
+    if names and getattr(c, "prefix_names", True):
+        missing = [n for n in names if n.lower() not in t.lower()]
+        if missing:
+            head.append(", ".join(missing))
+    if not head or not t:
+        return t or (" · ".join(head))
+    return f"{' · '.join(head)}: {t[:1].upper() + t[1:]}"[:320]
 
 
 def clean(text: str) -> str:
