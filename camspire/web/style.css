@@ -195,6 +195,10 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; }
 code { background: var(--panel-2); padding: 1px 6px; border-radius: 6px; font-size: 12px; }
 .tabs.wide { display: flex; flex-wrap: wrap; margin-bottom: 18px; }
 #stab { display: flex; flex-direction: column; gap: 16px; }
+/* Breite der Einstellungen (Darstellung → Breite): mittig 75 % (Standard), gestreckt oder schmal wie früher */
+.set-page { margin: 0 auto; width: 100%; }
+:root[data-swidth="wide"] .set-page, :root:not([data-swidth]) .set-page { max-width: max(1100px, 75%); }
+:root[data-swidth="normal"] .set-page { max-width: 1100px; margin: 0; }
 /* Große Bildschirme: Einstellungs-Karten in 2–3 Spalten nebeneinander (wie eine Pinnwand),
    damit die ganze Breite genutzt wird. Unter ~1200 px bleibt es eine Spalte. */
 @media (min-width: 1200px) {
