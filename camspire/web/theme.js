@@ -69,6 +69,14 @@ function matrixRain(on) {
   rain = { stop: () => { cancelAnimationFrame(raf); removeEventListener('resize', size); c.remove(); } };
 }
 
+// Breite der Einstellungen (pro Gerät): 'wide' = mittig, 75 % (Standard), 'full' = gestreckt, 'normal' = schmal wie früher
+const WKEY = 'cs-set-width';
+export function currentWidth() { try { return localStorage.getItem(WKEY) || 'wide'; } catch { return 'wide'; } }
+export function applyWidth(w = currentWidth(), save = false) {
+  if (save) { try { localStorage.setItem(WKEY, w); } catch {} }
+  document.documentElement.dataset.swidth = w;
+}
+
 export function currentTheme() { try { return localStorage.getItem(KEY) || 'default'; } catch { return 'default'; } }
 
 export function applyTheme(t = currentTheme(), save = false) {

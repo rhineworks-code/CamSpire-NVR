@@ -903,6 +903,12 @@ actions:
       ['Hoher Kontrast', 'Schwarz/Weiß/Gelb, dicke Rahmen, größere Schrift, deutliche Fokus-Markierung'],
     ])}
   ` },
+  { id: 'l-breite', t: 'Breite der Einstellungen', k: 'breite breit schmal gestreckt mittig 75 widescreen monitor ansicht spalten', h: `
+    <p>Unter <b>Einstellungen → Darstellung → Breite der Einstellungen</b> legst du fest, wie breit die Einstellungen auf großen Bildschirmen sind (gilt für dieses Gerät):</p>
+    ${LIST('<b>Mittig · 75 %</b> (Standard): mittig, drei Viertel der Breite – auf breiten Monitoren stehen die Karten in zwei Spalten.',
+      '<b>Gestreckt:</b> ganze Bildschirmbreite, auf sehr breiten Monitoren bis zu drei Spalten.',
+      '<b>Normal:</b> schmal und linksbündig wie früher.')}
+    <p>Auf Laptops und Handys macht die Einstellung kaum einen Unterschied – dort wird ohnehin die verfügbare Breite genutzt.</p>` },
   { id: 'l-sprache', t: 'Sprache', k: 'sprache englisch deutsch english language', h: `
     <p><b>Sprache der Oberfläche</b>: Deutsch oder English, pro Gerät. Das Handbuch ist derzeit nur auf Deutsch verfügbar.</p>
   ` },

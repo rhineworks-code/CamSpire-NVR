@@ -1,7 +1,7 @@
 import { accountTab, initAccount, usersTab } from './account.js';
 import { tabTraining as trainingTab } from './training.js';
 import { LANGS, currentLang, setLang } from './i18n.js';
-import { THEMES, applyTheme, currentTheme } from './theme.js';
+import { THEMES, applyTheme, currentTheme, applyWidth, currentWidth } from './theme.js';
 import { manualTab, TAB_CHAPTER } from './manual.js';
 // CamSpire NVR – Einstellungen (Kameras, Erkennung, Gesichter, Aufnahme, Home Assistant, Zugang)
 let H; // Helfer aus app.js: { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig }
@@ -150,7 +150,7 @@ export async function settingsPage(helpers, editId = null) {
   if (H.state?.manualTarget != null) { S.tab = 'manual'; S.manualTarget = H.state.manualTarget; H.state.manualTarget = null; }
   if (!tabs.some(([k]) => k === S.tab)) S.tab = tabs[0][0];
   if (canCfg && S.meta.first_run && !Object.keys(S.cfg.cameras).length) S.tab = 'cameras';
-  H.main.innerHTML = `
+  H.main.innerHTML = `<div class="set-page">
     <div class="page-head"><h1>${canCfg ? 'Einstellungen' : 'Mein Konto'}</h1><span class="spacer"></span>
       <button class="btn small" id="s-help" title="Passendes Kapitel im Handbuch öffnen"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17.5h.01"/></svg><span>Hilfe</span></button>
 </div>
@@ -161,7 +161,7 @@ export async function settingsPage(helpers, editId = null) {
     </div>
     <div id="stab"></div>
     <div class="savebar" id="savebar" hidden><span>Ungespeicherte Änderungen</span><span class="spacer"></span>
-      <button class="btn" id="sb-reset">Verwerfen</button><button class="btn primary" id="sb-save">Speichern</button></div>`;
+      <button class="btn" id="sb-reset">Verwerfen</button><button class="btn primary" id="sb-save">Speichern</button></div></div>`;
   const label = Object.fromEntries(tabs);
   const pick = (t) => {
     S.tab = t;
@@ -1261,6 +1261,10 @@ function tabLook(el) {
         <span class="sw" style="background:${c[0]}"><i style="background:${c[1]}"></i><b><span style="background:${c[2]}"></span><span style="background:${c[3]}"></span></b></span>
         <span class="nm" data-no-i18n>${n}</span></button>`).join('')}</div>
     </div>
+    <div class="card form"><h3>Breite der Einstellungen</h3>
+      ${row('Ansicht', `<div class="seg" id="lk-width">${[['normal', 'Normal'], ['wide', 'Mittig · 75 %'], ['full', 'Gestreckt']].map(([k, n]) => `<button data-w="${k}" class="${currentWidth() === k ? 'on' : ''}">${n}</button>`).join('')}</div>`,
+        'Normal = schmal, Mittig = 75 % der Breite, Gestreckt = ganzer Bildschirm. Gilt für dieses Gerät, wirkt nur auf großen Bildschirmen.')}
+    </div>
     <div class="card form"><h3>Sprache</h3>
       ${row('Sprache der Oberfläche', `<select id="lk-lang" data-no-i18n>${LANGS.map(([k, n]) => `<option value="${k}" ${k === lang ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
     </div>`;
@@ -1268,4 +1272,8 @@ function tabLook(el) {
     applyTheme(b.dataset.k, true); H.$$('.theme-opt', el).forEach((x) => x.classList.toggle('on', x === b));
   }));
   H.$('#lk-lang', el).onchange = (e) => setLang(e.target.value);
+  H.$$('#lk-width button', el).forEach((b) => (b.onclick = () => {
+    applyWidth(b.dataset.w, true);
+    H.$$('#lk-width button', el).forEach((x) => x.classList.toggle('on', x === b));
+  }));
 }
