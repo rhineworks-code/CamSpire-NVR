@@ -197,7 +197,8 @@ export const MANUAL = [
   ` },
   { id: 'korrigieren', t: 'Gesicht korrigieren', k: 'falsch erkannt korrigieren wer ist das niemand davon lernen', h: `
     <p>Ist im Ereignis ein Gesicht zu sehen, steht darunter der erkannte Name oder „Wer ist das?“.</p>
-    ${LIST('Namen eintippen bzw. auswählen und <b>„Speichern & lernen“</b>: Das Gesicht wird als Referenz für diese Person gespeichert.',
+    ${LIST('Über den <b>Pfeil rechts</b> im Feld eine bekannte Person auswählen – oder einen neuen Namen eintippen. Beim Tippen wird die Liste gefiltert, mit ↑/↓ und Enter geht es auch per Tastatur.',
+      '<b>„Speichern & lernen“</b>: Das Gesicht wird als Referenz für diese Person gespeichert. Ein neuer Name legt die Person automatisch an.',
       '<b>„Niemand davon“</b>: Die Zuordnung wird entfernt. Hatte CamSpire das Gesicht zuvor automatisch gelernt, werden diese falschen Referenzen sofort gelöscht.')}
   ` },
   { id: 'fehlalarm', t: 'Fehlalarm markieren', k: 'fehlalarm türknauf jacke statue schatten ignorieren ignorierte stellen', h: `
@@ -242,7 +243,7 @@ export const MANUAL = [
     <p>Jede Gruppe zeigt eine Bildleiste. Darunter:</p>
     ${FIELDS([
       ['„Vielleicht …?“ – Ja', 'CamSpire schlägt eine ähnliche bekannte Person vor. „Ja“ ordnet die Gruppe ihr zu.'],
-      ['Wer ist das? – Zuordnen', 'Namen eintippen. Gibt es die Person schon, wird zugeordnet, sonst neu angelegt.'],
+      ['Wer ist das? – Zuordnen', 'Über den Pfeil rechts eine bekannte Person auswählen oder einen neuen Namen eintippen. Gibt es die Person schon, wird zugeordnet, sonst neu angelegt.'],
       ['Papierkorb', 'Gruppe verwerfen (z. B. Fremde, Fehlerkennungen).'],
     ])}
   ` },

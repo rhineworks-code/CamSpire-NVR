@@ -780,8 +780,7 @@ async function openEvent(id) {
       ${ev.face_thumb_url ? `
       <div style="display:flex;flex-direction:column;gap:8px">
         <label style="color:var(--muted);font-size:12px">${ev.sub_label ? 'Falsch erkannt? Korrigieren:' : 'Wer ist das?'}</label>
-        <input type="text" id="who" list="plist" placeholder="Name eingeben" value="${esc(ev.sub_label || '')}">
-        <datalist id="plist">${state.persons.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist>
+        <input type="text" id="who" placeholder="Name eingeben oder auswählen" value="${esc(ev.sub_label || '')}">
         <div style="display:flex;gap:8px"><button class="btn primary small" id="who-save">Speichern & lernen</button>
         ${ev.sub_label ? '<button class="btn small" id="who-none">Niemand davon</button>' : ''}</div>
       </div>` : ''}
@@ -857,6 +856,10 @@ async function openEvent(id) {
     await api(`/api/events/${id}`, { method: 'DELETE' }); closeModal(); route();
   };
   const save = $('#who-save', card);
+  if ($('#who', card)) {
+    personPicker($('#who', card));
+    $('#who', card).addEventListener('keydown', (e) => { if (e.key === 'Enter') save?.click(); });
+  }
   if (save) save.onclick = async () => {
     const name = $('#who', card).value.trim(); if (!name) return;
     await api(`/api/events/${id}/face`, { method: 'POST', json: { name } });
@@ -873,6 +876,117 @@ function archText(ev) {
   if (a === 'ok') return 'wird nicht gelöscht · Kopie im Archiv ✓';
   if (a === 'pending') return 'wird nicht gelöscht · Kopie wird angelegt …';
   return `wird nicht gelöscht · <span class="bad">Kopie fehlgeschlagen: ${esc(a.replace(/^error: /, ''))}</span>`;
+}
+
+// Auswahlfeld für Personen: Pfeil rechts öffnet alle bekannten Personen,
+// Tippen filtert die Liste, ein neuer Name legt eine neue Person an.
+function personPicker(input) {
+  input.removeAttribute('list');
+  input.setAttribute('autocomplete', 'off');
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-expanded', 'false');
+  const wrap = document.createElement('div');
+  wrap.className = 'pp';
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pp-btn';
+  btn.title = 'Bekannte Personen anzeigen';
+  btn.setAttribute('aria-label', btn.title);
+  btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>';
+  wrap.appendChild(btn);
+  let menu = null, items = [], idx = -1, showAll = false;
+
+  const place = () => {
+    if (!menu) return;
+    const r = wrap.getBoundingClientRect();
+    const below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const up = below < 220 && above > below;
+    menu.style.left = `${Math.max(8, r.left)}px`;
+    menu.style.width = `${r.width}px`;
+    menu.style.maxHeight = `${Math.min(300, Math.max(120, up ? above : below))}px`;
+    menu.style.top = up ? '' : `${r.bottom + 6}px`;
+    menu.style.bottom = up ? `${innerHeight - r.top + 6}px` : '';
+  };
+  const mark = () => {
+    if (!menu) return;
+    $$('.pp-item', menu).forEach((el, i) => el.classList.toggle('active', i === idx));
+    $$('.pp-item', menu)[idx]?.scrollIntoView({ block: 'nearest' });
+  };
+  const render = async () => {
+    if (!state.persons) await loadPersons();
+    if (!menu) return;
+    const list = state.persons || [];
+    const raw = input.value.trim(), q = raw.toLowerCase();
+    const shown = showAll || !q ? list : list.filter((p) => p.name.toLowerCase().includes(q));
+    items = shown.map((p) => ({ name: p.name, p }));
+    if (q && !list.some((p) => p.name.toLowerCase() === q)) items.push({ name: raw, neu: true });
+    const exact = items.findIndex((it) => !it.neu && it.name.toLowerCase() === q);
+    if (idx < 0 && q) idx = exact >= 0 ? exact : (showAll ? -1 : 0);
+    idx = Math.min(idx, items.length - 1);
+    menu.innerHTML = items.length ? items.map((it, i) => it.neu
+      ? `<div class="pp-item new" role="option" data-i="${i}"><span class="pp-av">${ICON.plus}</span><span>Neue Person <b>„${esc(it.name)}“</b> anlegen</span></div>`
+      : `<div class="pp-item${it.name.toLowerCase() === q ? ' sel' : ''}" role="option" data-i="${i}">${it.p.cover_url ? `<img class="pp-av" src="${it.p.cover_url}" alt="">` : `<span class="pp-av">${esc((it.name[0] || '?').toUpperCase())}</span>`}<span class="pp-n">${esc(it.name)}</span>${it.p.samples ? `<small>${it.p.samples} Bilder</small>` : ''}</div>`).join('')
+      : '<div class="pp-empty">Noch keine Personen bekannt – einfach einen Namen eintippen.</div>';
+    $$('.pp-item', menu).forEach((el) => {
+      el.onmousedown = (e) => e.preventDefault();
+      el.onclick = () => pick(items[+el.dataset.i]);
+      el.onmouseenter = () => { idx = +el.dataset.i; mark(); };
+    });
+    mark(); place();
+  };
+  const open = (all) => {
+    showAll = all; idx = -1;
+    if (!menu) {
+      menu = document.createElement('div');
+      menu.className = 'pp-menu';
+      menu.setAttribute('role', 'listbox');
+      document.body.appendChild(menu);
+      addEventListener('scroll', place, true);
+      addEventListener('resize', place);
+    }
+    wrap.classList.add('open');
+    input.setAttribute('aria-expanded', 'true');
+    render();
+  };
+  const close = () => {
+    if (!menu) return;
+    menu.remove(); menu = null;
+    removeEventListener('scroll', place, true);
+    removeEventListener('resize', place);
+    wrap.classList.remove('open');
+    input.setAttribute('aria-expanded', 'false');
+  };
+  const pick = (it) => {
+    if (!it) return;
+    input.value = it.name;
+    close();
+    input.focus();
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  btn.onmousedown = (e) => e.preventDefault();
+  btn.onclick = () => { if (menu) close(); else { input.focus(); open(true); } };
+  input.addEventListener('input', () => { if (menu) { showAll = false; idx = -1; render(); } else open(false); });
+  input.addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== input) close(); }, 150));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!menu) return open(true);
+      idx = Math.min(idx + 1, items.length - 1); mark();
+    } else if (e.key === 'ArrowUp' && menu) {
+      e.preventDefault(); idx = Math.max(idx - 1, 0); mark();
+    } else if (e.key === 'Escape' && menu) {
+      e.preventDefault(); e.stopPropagation(); close();
+    } else if (e.key === 'Enter' && menu) {
+      const it = items[idx];
+      close();
+      if (it && it.name !== input.value) { e.preventDefault(); e.stopImmediatePropagation(); pick(it); }
+    }
+  });
+  // Wird das Feld entfernt (z. B. Dialog geschlossen), Menü mit entfernen
+  new MutationObserver((_, obs) => { if (!wrap.isConnected) { close(); obs.disconnect(); } })
+    .observe(document.body, { childList: true, subtree: true });
 }
 
 async function loadPersons() { try { state.persons = await api('/api/faces/persons'); } catch { state.persons = []; } }
@@ -913,13 +1027,12 @@ pages.faces = async () => {
   } else {
     if (!clusters.length) { fc.innerHTML = `<div class="empty">${ICON.empty}Keine unbekannten Gesichter – alles zugeordnet.</div>`; return; }
     fc.innerHTML = `<p style="color:var(--muted);margin-top:0">Ähnliche Gesichter werden automatisch gruppiert. Einmal benennen – CamSpire lernt daraus und erkennt die Person künftig selbst.</p>
-      <datalist id="plist">${state.persons.map((p) => `<option value="${esc(p.name)}">`).join('')}</datalist>
       <div class="clusters">${clusters.map((c) => `
       <div class="cluster" data-id="${c.id}">
         <div class="strip">${c.samples.map((s) => `<img src="${s.url}" title="${s.camera || ''}">`).join('')}</div>
         <div style="color:var(--muted);font-size:12px">${c.count}× gesehen · zuletzt ${fmtAgo(c.last_seen)}</div>
         ${c.suggestion ? `<div class="suggest">${ICON.sparkle}<span>Vielleicht <b>${esc(c.suggestion.name)}</b>?</span><span class="spacer"></span><button class="btn small primary" data-yes="${c.suggestion.person_id}">Ja</button></div>` : ''}
-        <div class="actions"><input type="text" list="plist" placeholder="Wer ist das?"><button class="btn primary" data-save>Zuordnen</button>
+        <div class="actions"><input type="text" placeholder="Wer ist das? Name eingeben oder auswählen"><button class="btn primary" data-save>Zuordnen</button>
           <button class="btn icon danger" data-del title="Verwerfen">${ICON.trash}</button></div>
       </div>`).join('')}</div>`;
     $$('.cluster', fc).forEach((el) => {
@@ -930,7 +1043,8 @@ pages.faces = async () => {
         const r = await api(`/api/faces/clusters/${id}/assign`, { method: 'POST', json: { name } });
         toast(`${ICON.sparkle}<div><b>${r.assigned}</b> Bilder als <b class="who">${esc(name)}</b> gelernt</div>`); done(); loadPersons();
       };
-      $('input', el).onkeydown = (e) => { if (e.key === 'Enter') $('[data-save]', el).click(); };
+      personPicker($('input', el));
+      $('input', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('[data-save]', el).click(); });
       const yes = $('[data-yes]', el);
       if (yes) yes.onclick = async () => { await api(`/api/faces/clusters/${id}/assign`, { method: 'POST', json: { person_id: +yes.dataset.yes } }); done(); };
       $('[data-del]', el).onclick = async () => { await api(`/api/faces/clusters/${id}`, { method: 'DELETE' }); done(); };
