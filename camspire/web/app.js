@@ -75,10 +75,26 @@ const fmtDur = (a, b) => { if (!b) return 'läuft'; const s = Math.max(1, Math.r
 const fmtBytes = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024))); return `${(b / 1024 ** i).toFixed(i > 1 ? 1 : 0)} ${u[i]}`; };
 const fmtUp = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} T ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
 
-function toast(html, onclick, ms = 6000) {
+// Meldungen unten/oben: gleiche Meldungen (key) werden zusammengefasst statt gestapelt,
+// es stehen nie mehr als 3 (Handy: 2) gleichzeitig da – das Bild bleibt sichtbar.
+const toastKeys = new Map();
+function toast(html, onclick, ms = 6000, key = '') {
+  const box = $('#toasts');
+  const old = key && toastKeys.get(key);
+  if (old && old.isConnected) {
+    old.count = (old.count || 1) + 1;
+    old.innerHTML = html + `<span class="toast-n">${old.count}×</span>`;
+    clearTimeout(old.timer); old.timer = setTimeout(() => old.remove(), ms);
+    return old;
+  }
   const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = html;
   t.onclick = () => { if (onclick) onclick(); t.remove(); };
-  $('#toasts').append(t); setTimeout(() => t.remove(), ms);
+  if (key) { t.dataset.key = key; toastKeys.set(key, t); }
+  box.append(t); t.timer = setTimeout(() => t.remove(), ms);
+  const max = matchMedia('(max-width: 760px)').matches ? 2 : 3;
+  const all = [...box.children];
+  all.slice(0, Math.max(0, all.length - max)).forEach((x) => x.remove());
+  return t;
 }
 
 // ---------------------------------------------------------------- State
@@ -110,14 +126,19 @@ function connectWS(now = false) {
     if (m.type === 'ring' && can('live')) { const c = state.cams.find((x) => x.id === m.camera); if (c) openCamera(c, { ring: true }); }
     if (m.type === 'codecs') { const c = state.cams.find((x) => x.id === m.camera); if (c) c.codecs = m.codecs; }
     if (m.type === 'stats') { state.stats = m.stats; const n = m.stats.active_events; const b = $('#nav-active'); b.hidden = !n; b.textContent = n; }
-    if (m.type === 'event' && m.action === 'new' && m.event.grp !== 'doorbell') {
+    // Im Verlauf und bei geöffneter Kamera/Ereignis-Ansicht keine Meldungen über das Bild legen
+    // (neue Ereignisse erscheinen dort ohnehin in der Leiste bzw. in der Ereignisliste)
+    const quiet = state.page === 'history' || !$('#modal').hidden;
+    if (m.type === 'event' && m.action === 'new' && m.event.grp !== 'doorbell' && !quiet) {
       const ev = m.event; const cam = state.cams.find((c) => c.id === ev.camera);
       toast(`<span class="c-${ev.grp}">${ICON[ev.grp] || ''}</span><div><b>${esc(LABEL[ev.label] || ev.label)}</b><div style="color:var(--muted);font-size:12px">${esc(cam?.name || ev.camera)} · ${fmtTime(ev.start_ts)}</div></div>`,
-        () => (location.hash = '#/events'));
+        () => (location.hash = '#/events'), 5000, `ev:${ev.camera}:${ev.grp}`);
     }
     if (m.type === 'event' && m.action === 'update' && m.event.sub_label && !faceToasted.has(m.event.id)) {
       faceToasted.add(m.event.id);
-      toast(`${ICON.sparkle}<div><b class="who">${esc(m.event.sub_label)}</b> erkannt<div style="color:var(--muted);font-size:12px">${esc(m.event.camera)}</div></div>`);
+      const cam = state.cams.find((c) => c.id === m.event.camera);
+      if (!quiet) toast(`${ICON.sparkle}<div><b class="who">${esc(m.event.sub_label)}</b> erkannt<div style="color:var(--muted);font-size:12px">${esc(cam?.name || m.event.camera)}</div></div>`,
+        null, 5000, `face:${m.event.sub_label}`);
     }
     emit(m);
   };
