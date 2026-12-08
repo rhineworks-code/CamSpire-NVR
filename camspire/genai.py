@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import logging
 import queue
+import re
 import threading
 import time
 
@@ -255,9 +256,14 @@ def render_prompt(prompt: str, info: dict) -> str:
     """Platzhalter in der Anweisung füllen. {personen} ist ein ganzer Satz (leer, wenn niemand erkannt wurde)."""
     names = info.get("names") or []
     if names:
-        who = ", ".join(names)
-        sent = (f"Die Gesichtserkennung hat auf diesem Bild erkannt: {who}. Nenne erkannte Personen in der Beschreibung "
-                "beim Namen. Andere Personen nicht benennen.")
+        who = " und ".join(names) if len(names) <= 2 else ", ".join(names[:-1]) + " und " + names[-1]
+        ex = names[0]
+        sent = (f"Die Gesichtserkennung hat auf diesem Bild erkannt: {who}. Verwende den Namen statt „eine Frau“, "
+                f"„ein Mann“ oder „eine Person“ – also z. B. „{ex} steht vor dem Tor“ statt „Eine Frau steht vor dem Tor“. "
+                "Andere, nicht erkannte Personen nicht benennen.")
+        # Ältere/eigene Anweisungen ohne Platzhalter: die Namen trotzdem mitgeben
+        if "{personen}" not in prompt and "{namen}" not in prompt:
+            prompt = f"{prompt} {sent}"
     else:
         sent = "Nenne keine Namen."
     plate = info.get("plate") or ""
@@ -290,12 +296,37 @@ def finalize(text: str, info: dict, c) -> str:
         head.append(cam)
     names = [n for n in (info.get("names") or []) if n]
     if names and getattr(c, "prefix_names", True):
+        if not any(n.lower() in t.lower() for n in names):
+            t = name_subject(t, names)          # „Eine Frau mit Schal …“ -> „Melanie mit Schal …“
         missing = [n for n in names if n.lower() not in t.lower()]
         if missing:
             head.append(", ".join(missing))
     if not head or not t:
         return t or (" · ".join(head))
     return f"{' · '.join(head)}: {t[:1].upper() + t[1:]}"[:320]
+
+
+_ADJ = r"(?:(?:junge|jüngere|ältere|erwachsene|große|kleine|schlanke|dunkel gekleidete|hell gekleidete)[rn]?\s+)?"
+_ONE = re.compile(r"\b(?:[Ee]ine?|[Dd]ie|[Dd]er)\s+" + _ADJ +
+                  r"(?:Frau|Mann|Person|Mensch|Dame|Herr|Fußgängerin|Fußgänger|Radfahrerin|Radfahrer|Jugendliche[r]?)\b")
+_BARE = re.compile(r"^" + _ADJ +
+                   r"(?:Frau|Mann|Person|Mensch|Dame|Herr|Fußgängerin|Fußgänger)\b", re.IGNORECASE)
+_TWO = re.compile(r"\b(?:[Zz]wei\s+(?:Personen|Menschen|Frauen|Männer|Leute)|"
+                  r"[Ee]ine?\s+(?:Frau|Mann|Person)\s+und\s+(?:eine?|ein)\s+(?:Frau|Mann|Person))\b")
+
+
+def name_subject(t: str, names: list[str]) -> str:
+    """Allgemeine Bezeichnung durch den erkannten Namen ersetzen – nur wenn eindeutig ist, wer gemeint ist."""
+    if len(names) == 1:
+        hits = _ONE.findall(t)
+        if len(hits) == 1:
+            return _ONE.sub(names[0], t, count=1)
+        if not hits and _BARE.match(t):
+            return _BARE.sub(names[0], t, count=1)
+        return t
+    if len(names) == 2 and len(_TWO.findall(t)) == 1 and not _ONE.search(_TWO.sub("", t)):
+        return _TWO.sub(f"{names[0]} und {names[1]}", t, count=1)
+    return t
 
 
 def clean(text: str) -> str:
