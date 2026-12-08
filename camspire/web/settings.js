@@ -751,7 +751,7 @@ function tabDetect(el) {
       ${row('Für', '<div id="g-groups"></div>', 'bei welchen Ereignissen')}
       ${row('Push-Meldung ergänzen', toggle('genai.push_update'), 'ersetzt die Meldung still, sobald die Beschreibung fertig ist')}
       ${row('Kameranamen voranstellen', toggle('genai.prefix_camera'), 'z. B. „Kamera Hoftor: …“ – zuverlässig, auch wenn das Modell die Anweisung vergisst')}
-      ${row('Erkannte Personen immer nennen', toggle('genai.prefix_names'), 'kommt der erkannte Name im Satz nicht vor, wird er vorangestellt')}
+      ${row('Erkannte Personen immer nennen', toggle('genai.prefix_names'), '„eine Frau“ / „ein Mann“ wird durch den erkannten Namen ersetzt – geht das nicht eindeutig, wird der Name vorangestellt')}
       ${row('Erkennung prüfen', toggle('genai.verify'), 'die KI schaut sich jede neue Erkennung im Bildausschnitt an: Fehlalarme (Schatten, Türknauf …) werden markiert, falsche Tier/Person-Zuordnungen korrigiert')}
       ${row('Push erst nach Prüfung', toggle('genai.verify_push'), 'Meldung kommt 1–3 s später, dafür ohne Fehlalarme; wartet höchstens 10 s')}
       ${row('Grafikkarte', '<button class="btn small" id="g-gpu">Grafikkarte prüfen</button> <button class="btn small" id="g-gpuload" title="Modell jetzt laden und dann prüfen">Laden &amp; prüfen</button><div id="g-gpures" style="margin-top:8px"></div>', 'zeigt, ob das Modell im Grafikspeicher liegt oder (langsam) auf dem Prozessor läuft')}
