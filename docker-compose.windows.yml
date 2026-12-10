@@ -1,0 +1,53 @@
+# CamSpire NVR unter Windows (Docker Desktop mit WSL 2)
+#
+# Nicht von Hand starten – das erledigt camspire-windows.cmd (bzw. camspire-windows.ps1):
+# Es prüft Docker Desktop, WSL 2 und die NVIDIA-Grafikkarte und schaltet die Grafikkarte
+# nur dazu (docker-compose.windows-gpu.yml), wenn sie im Container wirklich nutzbar ist.
+# Danach gehen auch die üblichen Befehle (docker compose ps / logs …) – die Dateiauswahl steht in .env.
+services:
+  camspire:
+    image: ghcr.io/rhineworks-code/camspire-nvr:latest
+    container_name: camspire
+    restart: unless-stopped
+    labels:
+      - com.centurylinklabs.watchtower.enable=true
+      - com.centurylinklabs.watchtower.scope=camspire
+    shm_size: 256mb
+    # Netzwerkfestplatte (SMB/NFS) aus den Einstellungen einbinden
+    cap_add:
+      - SYS_ADMIN
+      - DAC_READ_SEARCH
+    environment:
+      - TZ=Europe/Berlin
+      - UPDATE_TOKEN=${UPDATE_TOKEN:-}
+      - UPDATE_URL=${UPDATE_URL:-http://updater:8080}
+    ports:
+      - "${CAMSPIRE_WEB_PORT:-5080}:5080"           # Web-Oberfläche + API
+      - "${CAMSPIRE_RTSP_PORT:-8554}:8554"          # RTSP-Restream (z. B. für Home Assistant)
+      - "${CAMSPIRE_WEBRTC_PORT:-8555}:8555/tcp"    # WebRTC
+      - "${CAMSPIRE_WEBRTC_PORT:-8555}:8555/udp"
+    volumes:
+      - ./config:/config
+      # Aufnahmen + Datenbank in einem Docker-Volume (liegt im Linux-Dateisystem von WSL 2):
+      # deutlich schneller und zuverlässiger als ein Windows-Ordner (SQLite auf NTFS-Freigaben
+      # ist langsam und kann Sperrprobleme machen). Größere Speicher: NAS in den Einstellungen.
+      - camspire-media:/media/camspire
+    tmpfs:
+      - /tmp/cache:size=512m
+
+  updater:
+    image: ghcr.io/nicholas-fedor/watchtower:latest
+    container_name: camspire-updater
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --http-api-update --label-enable --scope camspire --cleanup
+    environment:
+      - WATCHTOWER_HTTP_API_TOKEN=${UPDATE_TOKEN:-}
+      - TZ=Europe/Berlin
+    labels:
+      - com.centurylinklabs.watchtower.enable=false
+      - com.centurylinklabs.watchtower.scope=camspire
+
+volumes:
+  camspire-media:
