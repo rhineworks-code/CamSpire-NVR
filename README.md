@@ -86,6 +86,39 @@ Selbst bauen statt laden (z. B. anderes YOLO-Modell): `docker compose build && d
 
 Oberfläche: **http://SERVER:5080** · API-Doku: **http://SERVER:5080/api/docs**
 
+## Installation unter Windows (Docker Desktop)
+
+CamSpire läuft auch auf einem Windows-PC mit **Docker Desktop**. Dafür gibt es eigene Dateien, weil Windows ein paar
+Besonderheiten hat:
+
+| Problem unter Windows | Lösung |
+|---|---|
+| Grafikkarte nur mit **WSL 2** (nicht mit Hyper-V) | Skript prüft das und sagt, was umzustellen ist |
+| Unter WSL 2 geht nur „alle Grafikkarten“ – `count: 1` aus der Linux-`docker-compose.yml` lässt den Start mit einem **Treiberfehler** scheitern | `docker-compose.windows-gpu.yml` mit `count: all` |
+| NVIDIA-Treiber gehört **nur nach Windows** – ein Linux-Treiber oder das Container Toolkit im WSL-Linux stört | Skript nennt die Ursache, wenn der Test scheitert |
+| Grafikkarte im Container nicht nutzbar | Skript testet CUDA im Container und richtet CamSpire sonst ohne Grafikkarte ein (läuft dann auf dem Prozessor) |
+| Datenbank auf einem Windows-Ordner ist langsam/unzuverlässig | Aufnahmen + Datenbank in einem Docker-Volume (`camspire-media`), große Speicher per NAS |
+| Live-Bild per WebRTC von Handy/Tablet | WebRTC-Adresse = IP des Windows-PCs, Firewall-Freigabe |
+| `update.sh` ist ein Linux-Skript | `camspire-windows.cmd` installiert **und** aktualisiert |
+
+**So geht's:**
+
+1. [Docker Desktop](https://www.docker.com/products/docker-desktop/) installieren, *Settings → General → Use the WSL 2 based engine*
+   und *Start Docker Desktop when you sign in* einschalten. Aktuellen NVIDIA-Treiber **unter Windows** installieren –
+   im WSL-Linux **keinen** NVIDIA-Treiber und kein Container Toolkit installieren.
+2. Repository als ZIP herunterladen (oder `git clone`) und entpacken, z. B. nach `C:\CamSpire`.
+3. `camspire-windows.cmd` per **Rechtsklick → Als Administrator ausführen** (Administrator nur für die Firewall-Freigabe).
+
+Das Skript prüft Docker, WSL 2 und die Grafikkarte, lädt das Image, testet CUDA im Container, legt `.env` mit dem
+Updater-Token an, setzt die WebRTC-Adresse und startet CamSpire. Nur prüfen ohne etwas zu ändern:
+`camspire-windows.cmd -Check`, bewusst ohne Grafikkarte: `camspire-windows.cmd -Cpu`. Danach funktionieren auch
+`docker compose ps/logs` im Ordner wie gewohnt (die Dateiauswahl steht in `.env`).
+
+**Dauerbetrieb unter Windows:** Docker Desktop startet erst nach der Windows-Anmeldung – PC sperren statt abmelden,
+Energiesparmodus/Ruhezustand im Netzbetrieb abschalten. Die ONVIF-Kamerasuche findet unter Docker Desktop keine
+Kameras (kein Host-Netzwerk) – Kameras einfach mit Adresse eintragen. Für einen reinen NVR-Rechner ist Linux die
+bessere Wahl; Windows eignet sich gut, wenn der PC ohnehin durchläuft.
+
 ## Anmeldung, Benutzer & Rechte
 
 Beim ersten Aufruf legst du das **Admin-Konto** an. Danach ist alles nur noch mit Anmeldung erreichbar.

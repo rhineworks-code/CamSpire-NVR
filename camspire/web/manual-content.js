@@ -930,6 +930,15 @@ docker compose pull &amp;&amp; docker compose up -d
 docker compose logs -f camspire</pre>
     <p>Danach <code>http://SERVER:5080</code> öffnen. Die API-Dokumentation steht unter <code>/api/docs</code>.</p>
   ` },
+  { id: 'i-windows', t: 'Installation unter Windows', k: 'windows docker desktop wsl wsl2 grafiktreiber treiber nvidia fehler gpu count all powershell cmd', h: `
+    <p>CamSpire läuft auch auf einem Windows-PC mit <b>Docker Desktop</b>. Dafür liegt im Repository <code>camspire-windows.cmd</code>:</p>
+    ${STEPS('Docker Desktop installieren, unter <i>Settings → General</i> „Use the WSL 2 based engine“ und „Start Docker Desktop when you sign in“ einschalten.',
+      'Aktuellen NVIDIA-Treiber <b>unter Windows</b> installieren. Im WSL-Linux <b>keinen</b> NVIDIA-Treiber und kein Container Toolkit installieren.',
+      'Repository entpacken (z. B. nach <code>C:\\CamSpire</code>) und <code>camspire-windows.cmd</code> per Rechtsklick „Als Administrator ausführen“.')}
+    <p>Das Skript prüft Docker, WSL 2 und die Grafikkarte, testet CUDA im Container und richtet CamSpire mit oder – falls die Grafikkarte im Container nicht nutzbar ist – ohne Grafikkarte ein. Es zeigt dann die Meldung von Docker und die häufigsten Ursachen. Erneut starten = aktualisieren.</p>
+    ${TIP('<b>Fehler „Grafiktreiber konnte nicht geladen werden“ / „could not select device driver“:</b> Unter WSL 2 geht nur „alle Grafikkarten“. Die Linux-Datei <code>docker-compose.yml</code> fordert genau eine an und scheitert deshalb unter Windows – immer <code>camspire-windows.cmd</code> verwenden.')}
+    <p>Für den Dauerbetrieb: Docker Desktop läuft erst nach der Anmeldung (PC sperren statt abmelden), Energiesparmodus im Netzbetrieb abschalten. Die ONVIF-Kamerasuche funktioniert unter Docker Desktop nicht – Kameras mit Adresse eintragen.</p>
+  ` },
   { id: 'i-modell', t: 'Größe des Erkennungsmodells', k: 'yolo modell größe yolo11n yolo11s yolo11m vram', h: `
     ${TABLE(['Modell', 'Grafikspeicher', 'Zeit/Bild', 'Wann'], [
       ['yolo11n', '~150 MB', '~2 ms', 'viele Kameras, kleine GPU'], ['yolo11s', '~250 MB', '~3 ms', 'mittlere GPU'],

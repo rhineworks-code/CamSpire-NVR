@@ -1,0 +1,13 @@
+# Zusatz für Windows: NVIDIA-Grafikkarte durchreichen (wird von camspire-windows.ps1 nur
+# eingebunden, wenn der Grafikkarten-Test im Container klappt).
+# Wichtig: Unter WSL 2 funktioniert nur „alle Grafikkarten“ (count: all) – eine feste Anzahl
+# (count: 1 wie in der Linux-Datei) lässt den Start mit einem Treiberfehler scheitern.
+services:
+  camspire:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu, video, compute, utility]
