@@ -4,6 +4,11 @@ Je Ereignis ein paar Sekunden rund um den Moment des Snapshots (dazu passt die K
 1280×720 mit Einblendung (Uhrzeit, Kamera, was, Beschreibung), davor eine Titelkarte. Mehrere Ereignisse derselben
 Kamera kurz hintereinander werden zu einem zusammengefasst. Kodiert auf der Grafikkarte (NVENC), sonst auf der CPU. Automatisch abends (summary.time)
 und auf Knopfdruck.
+
+Der Ausschnitt wird über die Wanduhrzeit der Segmente geschnitten (Bildnummer / Bildrate je Segment), nicht über die
+Zeitstempel im Stream: viele Kameras liefern schiefe oder springende Zeitstempel, dann landete der Schnitt vor dem
+Ereignis und zeigte nur ein einziges, eingefrorenes Bild. Bleibt ein Clip trotzdem ein Standbild, wird stattdessen der
+Snapshot gezeigt – genau das Bild, zu dem Name und KI-Beschreibung gehören.
 """
 from __future__ import annotations
 
@@ -16,6 +21,8 @@ import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
+
+import numpy as np
 
 log = logging.getLogger("camspire.summary")
 
@@ -91,7 +98,7 @@ class Summaries:
         c = self.cfg
         t0 = datetime.strptime(day, "%Y-%m-%d").timestamp()
         t1 = t0 + 86400
-        rows = self.ctx.db.query("SELECT id, camera, label, grp, start_ts, end_ts, snap_ts, sub_label, description FROM events "
+        rows = self.ctx.db.query("SELECT id, camera, label, grp, start_ts, end_ts, snap_ts, sub_label, description, snapshot FROM events "
                                  "WHERE start_ts>=? AND start_ts<? ORDER BY start_ts", (t0, t1))
         rows = [r for r in rows if r["grp"] in c.groups or r["label"] in c.groups]
         rows = [r for r in rows if r["camera"] in self.ctx.cfg.cameras]
@@ -170,21 +177,25 @@ class Summaries:
             for i, ev in enumerate(evs):
                 self.progress = f"Ereignis {i + 1} von {len(evs)}"
                 start, end = self._window(ev)
-                segs = query_segments(self.ctx.db, ev["camera"], start - 4, end + 1)
-                files = [(s, self.ctx.storage.resolve(s["root"], s["path"])) for s in segs]
-                files = [(s, f) for s, f in files if f.exists()]
-                if not files:
-                    continue
-                lst = tmp / f"{i}.txt"
-                lst.write_text("".join(f"file '{f.resolve()}'\n" for _, f in files))
-                offset = max(0.0, start - files[0][0]["start_ts"])
+                segs = query_segments(self.ctx.db, ev["camera"], start, end)
+                pieces = self._pieces(segs, start, end)
                 what = ev["sub_label"] or LABEL_DE.get(ev["label"], ev["label"])
                 if ev["grp"] == "sound":
                     what = f"Geräusch: {ev['sub_label'] or ev['label']}"
                 cam = cams[ev["camera"]].name if ev["camera"] in cams else ev["camera"]
                 text = f"{time.strftime('%H:%M:%S', time.localtime(ev.get('snap_ts') or ev['start_ts']))}  ·  {cam}  ·  {what}"
+                desc = ev.get("description")
+                snap = self.ctx.paths.media / ev["snapshot"] if ev.get("snapshot") else None
+                snap = snap if snap and snap.exists() else None
                 out = tmp / f"{i}.mp4"
-                if self._clip(lst, offset, out, text, ev.get("description")):
+                ok = bool(pieces) and self._clip(pieces, out, text, desc)
+                if ok and snap and self._static(out):
+                    # Video zeigt nichts Bewegtes (z. B. kaputte Zeitstempel der Kamera) -> Snapshot statt leerem Standbild
+                    log.info("Zusammenfassung: %s %s – Clip ohne Bewegung, zeige Snapshot", ev["camera"], ev["id"])
+                    ok = False
+                if not ok and snap:
+                    ok = self._still(snap, out, text, desc)
+                if ok:
                     parts.append(out)
             used = len(parts) - 1
             if used == 0 and evs:
@@ -260,20 +271,88 @@ class Summaries:
         if r.returncode != 0:
             raise RuntimeError("Titelkarte: " + (r.stderr or b"").decode(errors="ignore")[-200:])
 
-    def _clip(self, lst: Path, offset: float, out: Path, text: str, desc: str | None) -> bool:
-        tmp = out.parent
-        vf = (f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0b1020,"
-              f"fps={FPS},format=yuv420p" + self._draw(tmp, out.stem + "a.txt", text, "h-th-40", 30))
+    @staticmethod
+    def _packets(f: Path) -> int:
+        try:
+            out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-count_packets", "-show_entries",
+                                  "stream=nb_read_packets", "-of", "csv=p=0", str(f)], capture_output=True, text=True, timeout=60)
+            return int((out.stdout.split() or ["0"])[0].strip(",") or 0)
+        except (ValueError, subprocess.SubprocessError):
+            return 0
+
+    def _pieces(self, segs: list[dict], start: float, end: float) -> list[tuple[Path, float, float, float]]:
+        """Je Segment (Datei, von, bis, Bildrate) – von/bis in Sekunden ab Segmentbeginn nach Wanduhr. Die Bildrate ergibt
+        sich aus Bildanzahl / Segmentdauer; so stimmt der Schnitt auch bei falschen Zeitstempeln im Stream."""
+        out = []
+        for s in segs:
+            f = self.ctx.storage.resolve(s["root"], s["path"])
+            if not f.exists():
+                continue
+            dur = max(0.2, (s["end_ts"] or s["start_ts"] + 2) - s["start_ts"])
+            a, b = max(0.0, start - s["start_ts"]), min(dur, end - s["start_ts"])
+            if b - a < 0.1:
+                continue
+            n = self._packets(f)
+            if n < 2:
+                continue
+            out.append((f, a, b, n / dur))
+        return out
+
+    def _overlay(self, tmp: Path, stem: str, text: str, desc: str | None) -> str:
+        vf = self._draw(tmp, stem + "a.txt", text, "h-th-40", 30)
         if desc:
             # oben, damit die Person im Bild (meist untere Hälfte) frei bleibt
-            vf += self._draw(tmp, out.stem + "b.txt", self._wrap(desc, 84, 2), "26", 21)
-        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
-               "-ss", f"{offset:.2f}", "-t", f"{self.cfg.seconds:.2f}", "-vf", vf, *self._enc(), "-pix_fmt", "yuv420p", "-an", str(out)]
+            vf += self._draw(tmp, stem + "b.txt", self._wrap(desc, 84, 2), "26", 21)
+        return vf
+
+    def _clip(self, pieces: list[tuple[Path, float, float, float]], out: Path, text: str, desc: str | None) -> bool:
+        if not pieces:
+            return False
+        tmp = out.parent
+        fit = f"scale={W}:{H}:force_original_aspect_ratio=decrease,pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:color=0x0b1020,setsar=1,format=yuv420p"
+        inputs, chains = [], []
+        for k, (f, a, b, rate) in enumerate(pieces):
+            inputs += ["-fflags", "+genpts+discardcorrupt", "-i", str(f)]
+            # Zeit = Bildnummer / Bildrate (Wanduhr), Zeitstempel der Kamera werden ignoriert
+            chains.append(f"[{k}:v:0]setpts=N/({rate:.5f}*TB),trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS,{fit}[p{k}]")
+        joined = "".join(f"[p{k}]" for k in range(len(pieces)))
+        fc = ";".join(chains) + f";{joined}concat=n={len(pieces)}:v=1:a=0,fps={FPS}{self._overlay(tmp, out.stem, text, desc)}[v]"
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", *inputs, "-filter_complex", fc, "-map", "[v]",
+               *self._enc(), "-pix_fmt", "yuv420p", "-an", str(out)]
         r = subprocess.run(cmd, capture_output=True, timeout=300)
-        if r.returncode != 0 or not out.exists() or out.stat().st_size < 1000:
+        if r.returncode != 0 or not out.exists() or out.stat().st_size < 1000 or self._duration(out) < 1.0:
             log.warning("Zusammenfassung: Clip übersprungen (%s)", (r.stderr or b"").decode(errors="ignore")[-200:])
+            out.unlink(missing_ok=True)
             return False
         return True
+
+    def _still(self, snap: Path, out: Path, text: str, desc: str | None) -> bool:
+        """Snapshot als kurzer Clip mit leichtem Zoom – das Bild, zu dem Beschreibung und Name gehören."""
+        tmp = out.parent
+        n = max(1, int(self.cfg.seconds * FPS))
+        vf = (f"scale={W * 2}:{H * 2}:force_original_aspect_ratio=decrease,pad={W * 2}:{H * 2}:(ow-iw)/2:(oh-ih)/2:color=0x0b1020,"
+              f"zoompan=z='1+0.06*on/{n}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={n}:s={W}x{H}:fps={FPS},setsar=1,format=yuv420p"
+              + self._overlay(tmp, out.stem, text, desc))
+        cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", str(snap), "-vf", vf, "-frames:v", str(n),
+               *self._enc(), "-pix_fmt", "yuv420p", "-an", str(out)]
+        r = subprocess.run(cmd, capture_output=True, timeout=120)
+        if r.returncode != 0 or not out.exists() or out.stat().st_size < 1000:
+            log.warning("Zusammenfassung: Snapshot-Clip fehlgeschlagen (%s)", (r.stderr or b"").decode(errors="ignore")[-200:])
+            return False
+        return True
+
+    @staticmethod
+    def _static(p: Path) -> bool:
+        """True, wenn sich im Bildbereich (ohne Einblendungen) praktisch nichts ändert – eingefrorenes Bild."""
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-i", str(p), "-vf",
+                            "crop=iw:ih*0.7:0:ih*0.12,scale=160:90,format=gray", "-f", "rawvideo", "-"],
+                           capture_output=True, timeout=120)
+        a = np.frombuffer(r.stdout, np.uint8)
+        if a.size < 160 * 90 * 3:
+            return True
+        a = a[: a.size // (160 * 90) * 160 * 90].reshape(-1, 90, 160).astype(np.int16)
+        d = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2))
+        return int((d > 0.25).sum()) < max(3, len(d) // 10)
 
     @staticmethod
     def _duration(p: Path) -> float:
