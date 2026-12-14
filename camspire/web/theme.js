@@ -70,6 +70,19 @@ function matrixRain(on) {
 }
 
 // Breite der Einstellungen (pro Gerät): 'wide' = mittig, 75 % (Standard), 'full' = gestreckt, 'normal' = schmal wie früher
+// Datensparen bei mobilen Daten (pro Gerät): 'auto' = Großbild in kleiner Qualität (HD per Knopf),
+// 'stills' = zusätzlich im Raster nur Standbilder, 'off' = immer volle Qualität
+const DKEY = 'cs-datasaver';
+export function currentSaver() { try { return localStorage.getItem(DKEY) || 'auto'; } catch { return 'auto'; } }
+export function setSaver(v) { try { localStorage.setItem(DKEY, v); } catch {} }
+/** Läuft das Gerät gerade über mobile Daten (oder hat der Nutzer im Browser „Datensparen“ an)? */
+export function onMobileData() {
+  const c = navigator.connection;
+  return !!c && (c.type === 'cellular' || c.saveData === true);
+}
+/** Aktive Sparstufe jetzt: '' (keine), 'auto' oder 'stills' */
+export function saverNow() { const m = currentSaver(); return m !== 'off' && onMobileData() ? m : ''; }
+
 const WKEY = 'cs-set-width';
 export function currentWidth() { try { return localStorage.getItem(WKEY) || 'wide'; } catch { return 'wide'; } }
 export function applyWidth(w = currentWidth(), save = false) {

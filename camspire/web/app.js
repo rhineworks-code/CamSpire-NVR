@@ -4,7 +4,7 @@ import { historyPage } from './history.js';
 import { initAccount, logout, registerSW, renderAuthScreen, isAndroidApp, appUpdateUrl } from './account.js';
 import { initLock } from './lock.js';
 import { initI18n } from './i18n.js';
-import { applyTheme, applyWidth } from './theme.js';
+import { applyTheme, applyWidth, saverNow } from './theme.js';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const main = $('#main');
@@ -222,6 +222,8 @@ document.addEventListener('visibilitychange', () => {
 // iOS: Rückkehr aus dem App-Umschalter / bfcache
 window.addEventListener('pageshow', (e) => { if (e.persisted) resumeAll(); });
 window.addEventListener('online', resumeAll);
+// Wechsel WLAN <-> mobile Daten: Live-Kacheln mit passender Qualität neu starten
+navigator.connection?.addEventListener?.('change', () => { if (!document.hidden) LIVE_TILES.forEach((t) => t.resume()); });
 
 export function camTile(cam, { big = false, overlay = false } = {}) {
   const el = document.createElement('div');
@@ -232,15 +234,23 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
       <div class="row"><i class="dot ${cam.stats?.status || ''}"></i><span class="name">${esc(cam.name)}</span>
         <div class="tools">
           ${overlay ? `<button class="ai" title="Erkennungsrahmen, Zonen und Linien einblenden">${ICON.ai}<span>Rahmen</span></button>` : ''}
+          ${big ? `<button class="hd" hidden title="Mobile Daten: kleine Qualität – antippen für volle Qualität (HD)">SD</button>` : ''}
           ${big ? '' : `<button class="open" title="Groß anzeigen">${ICON.expand}</button>`}
         </div></div>
       <div class="row counts"></div>
     </div>`;
   const wrap = $('.view-wrap', el);
-  let mode = 'live', timer = null, player = null, watchdog = null, posterTimer = null;
+  let mode = 'live', timer = null, player = null, watchdog = null, posterTimer = null, forceHD = false;
+  // Datensparen bei mobilen Daten: Großbild aus dem kleinen Stream (HD per Knopf), im Raster ggf. nur Standbilder
+  const hdBtn = $('.hd', el);
+  const lowQ = () => big && !forceHD && !!saverNow() && !!cam.live_stream && cam.live_stream !== cam.main_stream;
+  if (hdBtn) hdBtn.onclick = (e) => { e.stopPropagation(); forceHD = !forceHD; showLive(); };
   const diag = []; let stills = { ok: 0, err: 0 };
   const still = (w) => `/api/cameras/${cam.id}/frame.jpg?w=${w}&t=${Date.now()}`;
   const showLive = async (attempt = 0) => {
+    if (!big && saverNow() === 'stills') { showStill(false, 3000); el.classList.add('saver'); return; }
+    el.classList.remove('saver');
+    if (hdBtn) { hdBtn.hidden = !(saverNow() && cam.live_stream && cam.live_stream !== cam.main_stream); hdBtn.textContent = forceHD ? 'HD' : 'SD'; hdBtn.classList.toggle('on', forceHD); }
     clearInterval(timer); clearTimeout(watchdog); clearInterval(posterTimer); wrap.innerHTML = ''; el.classList.remove('ready', 'fallback');
     // Sofort ein aktuelles Bild aus der Erkennung zeigen und laufend erneuern, bis das Video da ist
     const poster = document.createElement('img');
@@ -248,10 +258,10 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
     wrap.append(poster);
     if (attempt === 0) diag.length = 0;
     const refresh = () => { const n = new Image(); n.onload = () => { stills.ok++; poster.src = n.src; poster.style.visibility = ''; }; n.onerror = () => stills.err++; n.src = still(big ? 1280 : 640); };
-    refresh(); posterTimer = setInterval(() => { if (!el.classList.contains('ready')) refresh(); }, 1000);
+    refresh(); posterTimer = setInterval(() => { if (!el.classList.contains('ready')) refresh(); }, saverNow() ? 2500 : 1000);
     const P = await loadPlayer();
     if (!P) { showStill(); return; }
-    const candidates = streamCandidates(cam, big);
+    const candidates = streamCandidates(cam, big && !lowQ());
     const stream = candidates[Math.min(attempt, candidates.length - 1)];
     player = document.createElement('camspire-video');
     player.className = 'player';
@@ -278,12 +288,12 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
       }
     }, 250);
   };
-  const showStill = (isFallback = false) => {
+  const showStill = (isFallback = false, every = 1500) => {
     clearTimeout(watchdog); clearInterval(posterTimer);
     wrap.innerHTML = `<img class="view" alt="">`;
     const img = $('img', wrap);
     const tick = () => { const n = new Image(); n.onload = () => { stills.ok++; img.src = n.src; }; n.onerror = () => stills.err++; n.src = still(big ? 1280 : 640); };
-    tick(); clearInterval(timer); timer = setInterval(tick, 1500);
+    tick(); clearInterval(timer); timer = setInterval(tick, every);
     el.classList.toggle('fallback', isFallback);
     if (isFallback) console.warn(`[${cam.id}] kein Live-Video`, diag);
   };
