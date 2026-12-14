@@ -452,14 +452,18 @@ class Push:
         ttl = 600 if channel == "doorbell" else 3600
         token = s["endpoint"][4:]
         try:
+            # Stille Nachträge (KI-Beschreibung) mit normaler Priorität: wecken das Handy nicht extra auf,
+            # sondern kommen mit der nächsten Gelegenheit – spart Akku
+            high = not payload.get("silent")
             if self.fcm.enabled:                       # eigener Firebase-Schlüssel (nur bei selbst gebauter App)
-                self.fcm.send(token, sealed or data, high=True, ttl=ttl)
+                self.fcm.send(token, sealed or data, high=high, ttl=ttl)
             elif not self.relay:
                 raise FcmError("Kein Push-Relay eingestellt (CAMSPIRE_PUSH_RELAY)")
             elif not sealed:
                 raise FcmError("Bitte die App neu koppeln (Mein Konto → Benachrichtigungen → Aus/An)")
             else:
-                r = httpx.post(f"{self.relay}/v1/send", timeout=15, json={"token": token, "data": sealed, "ttl": ttl},
+                r = httpx.post(f"{self.relay}/v1/send", timeout=15, json={"token": token, "data": sealed, "ttl": ttl,
+                                     "priority": "high" if high else "normal"},
                                headers={"Authorization": f"Bearer {RELAY_TOKEN}"} if RELAY_TOKEN else None)
                 if r.status_code == 410:
                     raise FcmError("Gerät abgemeldet", unregistered=True)

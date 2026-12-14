@@ -1248,7 +1248,7 @@ function tabSystem(el) {
   H.$('#lg-level', el).onchange = () => load_(true);
   let qt; H.$('#lg-q', el).oninput = () => { clearTimeout(qt); qt = setTimeout(() => load_(true), 300); };
   H.$('#lg-pause', el).onclick = (e) => { paused = !paused; e.target.textContent = paused ? 'Weiter' : 'Pause'; e.target.classList.toggle('on', paused); };
-  load_(true); logTimer = setInterval(load_, 3000);
+  load_(true); logTimer = setInterval(() => { if (!document.hidden) load_(); }, 3000);
 }
 
 function tabTraining(el) { return trainingTab(el, H); }
