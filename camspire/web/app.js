@@ -205,9 +205,19 @@ function resumeAll() {
   if (WS && Date.now() - hiddenAt > 15000) { const old = WS; WS = null; old.onclose = null; try { old.close(); } catch {} }
   if (!wsAlive()) connectWS(true);
 }
+// App/Tab im Hintergrund: Live-Bilder sofort stoppen und nach einer Minute auch die Live-Verbindung
+// (WebSocket) schließen – Meldungen kommen dann per Push. Spart Akku, Daten und Wärme auf dem Handy.
+let wsIdle = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); LIVE_TILES.forEach((t) => t.suspend()); }
-  else resumeAll();
+  clearTimeout(wsIdle);
+  if (document.hidden) {
+    hiddenAt = Date.now(); LIVE_TILES.forEach((t) => t.suspend());
+    wsIdle = setTimeout(() => {
+      if (!document.hidden || !WS) return;
+      const old = WS; WS = null; clearTimeout(wsTimer); old.onclose = null; try { old.close(); } catch {}
+      $('#conn').classList.remove('on');
+    }, 60000);
+  } else resumeAll();
 });
 // iOS: Rückkehr aus dem App-Umschalter / bfcache
 window.addEventListener('pageshow', (e) => { if (e.persisted) resumeAll(); });
@@ -300,7 +310,9 @@ export function camTile(cam, { big = false, overlay = false } = {}) {
   el.updateStatus = (st) => { const d = $('.dot', el); d.className = `dot ${st?.status || ''}`; };
   el.destroy = () => { clearInterval(timer); clearInterval(posterTimer); clearTimeout(watchdog); wrap.innerHTML = ''; LIVE_TILES.delete(el); };
   // App/Tab im Hintergrund: Stream beenden (spart Akku & Daten). Zurück im Vordergrund: sofort neu verbinden.
-  el.suspend = () => { if (mode !== 'live') return; clearInterval(timer); clearTimeout(watchdog); player?.remove(); player = null; el.classList.remove('ready'); };
+  // Alles anhalten – auch die Vorschaubilder (posterTimer) und die Rahmen-Ansicht, die sonst im Hintergrund
+  // jede Sekunde weiter Bilder geladen hätten
+  el.suspend = () => { clearInterval(timer); clearInterval(posterTimer); clearTimeout(watchdog); player?.remove(); player = null; el.classList.remove('ready'); };
   el.resume = () => { if (!el.isConnected) { LIVE_TILES.delete(el); return; } if (mode === 'live') showLive(0); else showAI(); };
   LIVE_TILES.add(el);
   el.updateCounts(state.counts[cam.id] || cam.counts);
@@ -642,6 +654,7 @@ function ptzPanel(el, cam) {
   // Verfolgen-Status anzeigen (womit gerade verfolgt wird)
   const poll = setInterval(async () => {
     if (!el.isConnected) { clearInterval(poll); return; }
+    if (document.hidden) return;
     try {
       const st = await api(base);
       if (st.error) return msg(st.error, true);
@@ -862,7 +875,7 @@ async function openEvent(id) {
     catch (e) { toast(esc(e.message)); et.disabled = false; }
   };
   const lf = $('#livefeed', card);
-  if (lf) { const t = setInterval(() => { lf.src = `/api/cameras/${ev.camera}/latest.jpg?w=1280&t=${Date.now()}`; }, 500); const oc = card.onclose; card.onclose = () => { clearInterval(t); oc?.(); }; }
+  if (lf) { const t = setInterval(() => { if (!document.hidden) lf.src = `/api/cameras/${ev.camera}/latest.jpg?w=1280&t=${Date.now()}`; }, 500); const oc = card.onclose; card.onclose = () => { clearInterval(t); oc?.(); }; }
   if ($('#fp', card)) $('#fp', card).onclick = async () => {
     const what = LABEL[ev.label] || ev.label;
     if (!confirm(`Das ist kein(e) ${what}?\n\nCamSpire ignoriert „${what}“ ab sofort an genau dieser Stelle von „${cam?.name || ev.camera}“ und löscht dieses Ereignis.\n(Rückgängig: Einstellungen → Kamera → Ignorierte Stellen)`)) return;
@@ -1128,7 +1141,7 @@ async function systemStatus(root) {
       <div class="card"><h3>KI-Beschreibung</h3>${g && g.enabled ? `<dl class="kv"><dt>Beschrieben</dt><dd>${g.done}</dd><dt>Warteschlange</dt><dd>${g.queue}</dd><dt>Dauer zuletzt</dt><dd>${g.last_ms ? (g.last_ms / 1000).toFixed(1) + ' s' : '–'}</dd>
         ${g.failed ? `<dt>Fehler</dt><dd class="bad">${g.failed}${g.last_error ? ' – ' + esc(g.last_error) : ''}</dd>` : ''}</dl>` : '<div class="muted">Aus (Einstellungen → Erkennung).</div>'}</div></div>`;
   };
-  xtra(); const xt = setInterval(xtra, 10000);
+  xtra(); const xt = setInterval(() => { if (!document.hidden) xtra(); }, 10000);
   const summary = await api('/api/events/summary?days=7').catch(() => null);
   const render = (s) => {
     if (!s) return;
@@ -1187,6 +1200,7 @@ async function systemStatus(root) {
   if (cl) cl.onclick = async () => { if (!confirm('Jetzt alles löschen, was laut Speicherdauer und Obergrenze fällig ist?')) return; cl.disabled = true; await api('/api/storage/cleanup', { method: 'POST' }); render(await api('/api/stats')); cl.disabled = false; toast('Aufgeräumt'); };
   const t = setInterval(async () => {
     if (!root.isConnected) { clearInterval(t); clearInterval(xt); return; }       // Seite/Reiter verlassen
+    if (document.hidden) return;
     render(await api('/api/stats').catch(() => null));
   }, 3000);
   return () => { clearInterval(t); clearInterval(xt); };
@@ -1462,5 +1476,5 @@ async function toggleArm() {
   connectWS();
   route();
   updateUnknownBadge();
-  setInterval(updateUnknownBadge, 60000);
+  setInterval(() => { if (!document.hidden) updateUnknownBadge(); }, 60000);
 })();

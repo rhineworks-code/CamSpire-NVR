@@ -329,7 +329,7 @@ export async function historyPage(helpers, params = {}) {
     if (S.tile) S.tile.destroy();
     S.tile = H.camTile(cam, { big: true }); liveBox.append(S.tile);
     clearInterval(S.liveTimer);
-    S.liveTimer = setInterval(() => { S.t = now(); draw(); }, 1000);
+    S.liveTimer = setInterval(() => { if (document.hidden) return; S.t = now(); draw(); }, 1000);
     S.t = now(); S.top = null; S.viewHold = 0; badge.textContent = 'LIVE'; badge.className = 'hist-badge live'; await ensureData(true); draw();
   }
   function destroyHls() { if (S.hls) { S.hls.destroy(); S.hls = null; } S.frags = []; S.pl = [0, 0]; video.removeAttribute('src'); }
@@ -717,8 +717,11 @@ export async function historyPage(helpers, params = {}) {
     if (e.key === 'ArrowRight') seek(S.t + (e.shiftKey ? 60 : 5));
   };
   document.addEventListener('keydown', keys);
-  const refresh = setInterval(() => { if (S.t > now() - viewSpan()) ensureData(true); }, 15000);
+  // App im Hintergrund: Wiedergabe anhalten (sonst dekodiert das Handy das Video weiter)
+  const onHide = () => { if (document.hidden && S.playing && !S.live) H.$('#h-play')?.click(); };
+  document.addEventListener('visibilitychange', onHide);
+  const refresh = setInterval(() => { if (!document.hidden && S.t > now() - viewSpan()) ensureData(true); }, 15000);
   // Folger auch im Pausenzustand regelmäßig nachziehen (z. B. nach Sprüngen)
-  const fsync = setInterval(() => { if (!S.live && !S.playing) S.followers.forEach((f) => f.sync(S.t, false, S.speed)); }, 1500);
-  return () => { removeEventListener('resize', fitTl); fitRO.disconnect(); H.main.style.paddingBottom = ''; clearInterval(fsync); S.followers.forEach((f) => f.destroy()); destroyHls(); clearInterval(S.liveTimer); clearInterval(refresh); document.removeEventListener('keydown', keys); if (S.tile) S.tile.destroy(); liveBox.innerHTML = ''; };
+  const fsync = setInterval(() => { if (!document.hidden && !S.live && !S.playing) S.followers.forEach((f) => f.sync(S.t, false, S.speed)); }, 1500);
+  return () => { removeEventListener('resize', fitTl); fitRO.disconnect(); H.main.style.paddingBottom = ''; clearInterval(fsync); S.followers.forEach((f) => f.destroy()); destroyHls(); clearInterval(S.liveTimer); clearInterval(refresh); document.removeEventListener('keydown', keys); document.removeEventListener('visibilitychange', onHide); if (S.tile) S.tile.destroy(); liveBox.innerHTML = ''; };
 }
