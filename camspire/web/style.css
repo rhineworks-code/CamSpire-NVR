@@ -82,6 +82,9 @@ input[type=text]:focus, select:focus { border-color: var(--accent); }
 .cam .tools { pointer-events: auto; margin-left: auto; display: flex; gap: 6px; }
 .cam .tools button { background: rgba(10,14,26,.65); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,.12); border-radius: 9px; padding: 6px 9px; cursor: pointer; font-size: 12px; display: inline-flex; gap: 5px; align-items: center; }
 .cam .tools button.on { border-color: var(--accent); color: var(--accent); }
+.cam .tools button.hd { font-weight: 700; letter-spacing: .5px; }
+/* Datensparen: Raster zeigt Standbilder */
+.cam.saver::after { content: "Standbild · Datensparen"; position: absolute; left: 8px; bottom: 8px; font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(10,14,26,.7); color: var(--muted); pointer-events: none; }
 .cam .tools svg { width: 16px; height: 16px; }
 .count { display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 99px; font-size: 12px; font-weight: 600; background: rgba(10,14,26,.7); backdrop-filter: blur(8px); }
 .count svg { width: 14px; height: 14px; }

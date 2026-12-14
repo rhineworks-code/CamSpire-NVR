@@ -1,7 +1,7 @@
 import { accountTab, initAccount, usersTab } from './account.js';
 import { tabTraining as trainingTab } from './training.js';
 import { LANGS, currentLang, setLang } from './i18n.js';
-import { THEMES, applyTheme, currentTheme, applyWidth, currentWidth } from './theme.js';
+import { THEMES, applyTheme, currentTheme, applyWidth, currentWidth, currentSaver, setSaver, onMobileData } from './theme.js';
 import { manualTab, TAB_CHAPTER } from './manual.js';
 // CamSpire NVR – Einstellungen (Kameras, Erkennung, Gesichter, Aufnahme, Home Assistant, Zugang)
 let H; // Helfer aus app.js: { api, esc, toast, openModal, closeModal, ICON, $, $$, main, reloadConfig }
@@ -1263,6 +1263,10 @@ function tabLook(el) {
         <span class="sw" style="background:${c[0]}"><i style="background:${c[1]}"></i><b><span style="background:${c[2]}"></span><span style="background:${c[3]}"></span></b></span>
         <span class="nm" data-no-i18n>${n}</span></button>`).join('')}</div>
     </div>
+    <div class="card form"><h3>Mobile Daten</h3>
+      ${row('Datensparen', `<div class="seg" id="lk-saver">${[['off', 'Aus'], ['auto', 'Großbild sparsam'], ['stills', 'Raster als Standbilder']].map(([k, n]) => `<button data-s="${k}" class="${currentSaver() === k ? 'on' : ''}">${n}</button>`).join('')}</div>`,
+        `Gilt nur, wenn dieses Gerät über mobile Daten verbunden ist (im WLAN immer volle Qualität). „Großbild sparsam“: Einzelansicht im kleinen Stream, volle Qualität per Knopf „SD/HD“. „Raster als Standbilder“: zusätzlich zeigt das Live-Raster alle 3 Sekunden ein Bild statt Video – spart am meisten. Gerade: ${onMobileData() ? '<b>mobile Daten</b>' : 'WLAN/LAN'}.`)}
+    </div>
     <div class="card form"><h3>Breite der Einstellungen</h3>
       ${row('Ansicht', `<div class="seg" id="lk-width">${[['normal', 'Normal'], ['wide', 'Mittig · 75 %'], ['full', 'Gestreckt']].map(([k, n]) => `<button data-w="${k}" class="${currentWidth() === k ? 'on' : ''}">${n}</button>`).join('')}</div>`,
         'Normal = schmal, Mittig = 75 % der Breite, Gestreckt = ganzer Bildschirm. Gilt für dieses Gerät, wirkt nur auf großen Bildschirmen.')}
@@ -1274,6 +1278,10 @@ function tabLook(el) {
     applyTheme(b.dataset.k, true); H.$$('.theme-opt', el).forEach((x) => x.classList.toggle('on', x === b));
   }));
   H.$('#lk-lang', el).onchange = (e) => setLang(e.target.value);
+  H.$$('#lk-saver button', el).forEach((b) => (b.onclick = () => {
+    setSaver(b.dataset.s);
+    H.$$('#lk-saver button', el).forEach((x) => x.classList.toggle('on', x === b));
+  }));
   H.$$('#lk-width button', el).forEach((b) => (b.onclick = () => {
     applyWidth(b.dataset.w, true);
     H.$$('#lk-width button', el).forEach((x) => x.classList.toggle('on', x === b));
