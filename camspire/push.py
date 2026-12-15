@@ -35,8 +35,10 @@ LABEL_DE = {"person": "Person", "car": "Auto", "truck": "LKW", "bus": "Bus", "mo
             "bicycle": "Fahrrad", "dog": "Hund", "cat": "Katze", "bird": "Vogel", "horse": "Pferd"}
 # VAPID verlangt eine Kontaktadresse als mailto:-Link (wird von Google/Apple/Mozilla nicht geprüft)
 # Zentrales Relay für die Android-App (kennt den Firebase-Schlüssel, sieht nur verschlüsselte Meldungen).
-# Leer setzen = aus; eigenes Relay siehe relay/README.
-DEFAULT_RELAY = "https://camspire-push.lws88.de"
+# Mehrere Adressen: die erste erreichbare wird genommen (neue Adresse zuerst, die alte bleibt als Rückfall).
+# CAMSPIRE_PUSH_RELAY setzt eine eigene Adresse, leer gesetzt = App-Push aus; eigenes Relay siehe relay/README.
+DEFAULT_RELAYS = ["https://push.camspire.de", "https://camspire-push.lws88.de"]
+RELAY_CACHE_S = 600
 RELAY_TOKEN = os.environ.get("CAMSPIRE_PUSH_RELAY_TOKEN", "")
 CONTACT = os.environ.get("CAMSPIRE_PUSH_CONTACT", "mailto:camspire-nvr@users.noreply.github.com")
 DEFAULT_PREFS = {"enabled": True, "cameras": None, "groups": ["person"], "faces": "all", "cooldown": 60,
@@ -60,6 +62,7 @@ class Push:
         self.vapid = self._load_keys()
         from .fcm import Fcm
         self.fcm = Fcm(key_dir / "firebase-service-account.json")
+        self._relay_active: tuple[str, float] | None = None      # (Adresse, geprüft um)
         self._codes: dict[str, tuple[int, float, str]] = {}     # Kopplungs-Code -> (Benutzer, gültig bis, Gerätename)
         self.q: "queue.Queue[tuple[float, dict]]" = queue.Queue()
         self.pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="push")
@@ -404,9 +407,33 @@ class Push:
         return False
 
     # ------------------------------------------------------------------ App-Push: direkt oder über das Relay
+    @staticmethod
+    def relay_candidates() -> list[str]:
+        env = os.environ.get("CAMSPIRE_PUSH_RELAY")
+        if env is not None:                          # gesetzt (auch leer) = gilt genau so
+            return [env.strip().rstrip("/")] if env.strip() else []
+        return DEFAULT_RELAYS
+
     @property
     def relay(self) -> str:
-        return os.environ.get("CAMSPIRE_PUSH_RELAY", DEFAULT_RELAY).strip().rstrip("/")
+        """Aktive Relay-Adresse – bei mehreren die erste, die antwortet (10 min gemerkt)."""
+        cands = self.relay_candidates()
+        if len(cands) <= 1:
+            return cands[0] if cands else ""
+        act = self._relay_active
+        if act and time.time() - act[1] < RELAY_CACHE_S:
+            return act[0]
+        pick = cands[-1]
+        for c in cands:
+            try:
+                r = httpx.get(f"{c}/health", timeout=4)
+                if r.status_code == 200 and r.json().get("app") == "camspire-push-relay":
+                    pick = c
+                    break
+            except Exception:
+                continue
+        self._relay_active = (pick, time.time())
+        return pick
 
     @property
     def app_push_ready(self) -> bool:
@@ -477,6 +504,7 @@ class Push:
             self.sent += 1
             return True
         except httpx.HTTPError as e:
+            self._relay_active = None                # beim nächsten Mal Adressen neu prüfen (Rückfall)
             self.db.execute("UPDATE push_subs SET last_error=? WHERE id=?", (f"Push-Relay nicht erreichbar: {type(e).__name__}", s["id"]))
             log.warning("Push-Relay nicht erreichbar: %s", e)
             return False

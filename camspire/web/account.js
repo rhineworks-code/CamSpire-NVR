@@ -163,7 +163,7 @@ export async function accountTab(el) {
         Ein Passkey gilt für die Adresse, unter der du CamSpire gerade öffnest (<b>${H.esc(location.hostname)}</b>).</p>
       <div id="m-pks"></div>
       ${passkeysPossible() ? '<button class="btn primary small" id="m-pk-add">Passkey auf diesem Gerät hinzufügen</button>'
-        : '<div class="storage-status bad">Nur über HTTPS möglich – öffne CamSpire über deine Domain (z. B. https://camspire-nvr.lws88.de).</div>'}
+        : '<div class="storage-status bad">Nur über HTTPS möglich – öffne CamSpire über deine Domain (z. B. https://kameras.example.de).</div>'}
     </div>
     <div class="card form"><h3>${isAndroidApp() ? 'App' : 'App installieren'}</h3><div id="m-install"></div></div>
     <div class="card form"><h3>Angemeldete Geräte</h3><div id="m-sess"></div></div>

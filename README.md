@@ -224,7 +224,8 @@ Benachrichtigungen** „Auf diesem Gerät aktivieren“ tippen, die App koppelt 
 
 Technik: Der CamSpire-Server schickt die Meldung **Ende-zu-Ende verschlüsselt** an das zentrale CamSpire-Push-Relay
 (`relay/`), das sie per Firebase an die App weiterreicht. Das Relay sieht nur verschlüsselte Daten, Bilder lädt die
-App direkt von deinem Server. Ein eigenes Relay geht mit `CAMSPIRE_PUSH_RELAY=https://…` in der `.env`, leer setzen
+App direkt von deinem Server. Standard ist `https://push.camspire.de` (Rückfall: die frühere Adresse); welche Daten
+das Relay verarbeitet, steht in der Datenschutzerklärung auf camspire.de. Ein eigenes Relay geht mit `CAMSPIRE_PUSH_RELAY=https://…` in der `.env`, leer setzen
 schaltet App-Push aus. Wer die App mit einem eigenen Firebase-Projekt baut (Secret `FIREBASE_GOOGLE_SERVICES_JSON`),
 lädt dessen Dienstkonto-Schlüssel unter *Einstellungen → Alarm & Kennzeichen → Erweitert* hoch und sendet dann direkt.
 
