@@ -1219,6 +1219,7 @@ async function systemStatus(root) {
 // ---------- Version & Updates (nur Admin) – prüfen und per Updater einspielen
 const shortSha = (s) => (s && s !== 'dev' ? s.slice(0, 7) : s || '–');
 const fmtIso = (d) => (d ? new Date(d).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '');
+const VARIANTS = { gpu: 'Grafikkarte (alle Funktionen)', cpu: 'Prozessor (alle Funktionen)', lite: 'Lite (ohne Bildsuche + Geräusche)' };
 function updateBadge(u) { const b = $('#nav-update'); if (b) { b.hidden = !u?.available; b.title = 'Update verfügbar'; } }
 async function updateCard(box, u, onChange) {
   try { u = u || await api('/api/update'); } catch (e) { box.innerHTML = ''; onChange?.(null); return; }
@@ -1226,6 +1227,7 @@ async function updateCard(box, u, onChange) {
   const cur = u.current, lat = u.latest;
   box.innerHTML = `<div class="card upd-card${u.available ? ' has-update' : ''}"><h3>Version & Updates</h3>
     <dl class="kv"><dt>Installiert</dt><dd>${esc(cur.version)} · <code>${esc(shortSha(cur.sha))}</code> ${esc(fmtIso(cur.date))}</dd>
+      <dt>Variante</dt><dd>${esc(VARIANTS[cur.variant] || cur.variant || '–')} <span style="color:var(--muted)">· wechseln: Installer erneut starten</span></dd>
       <dt>Neueste</dt><dd>${lat ? `${lat.version || pendingVersion(u) ? `${esc(lat.version || pendingVersion(u))} · ` : ''}<code>${esc(shortSha(lat.sha))}</code> ${esc(fmtIso(lat.date))}` : '<span style="color:var(--muted)">noch nicht geprüft</span>'}</dd></dl>
     ${u.error ? `<p style="color:var(--bad);margin:10px 0 0">Prüfung fehlgeschlagen: ${esc(u.error)}</p>` : ''}
     ${cur.sha === 'dev' ? '<p style="color:var(--muted);margin:10px 0 0">Diese Version wurde lokal gebaut – ein Vergleich ist nicht möglich.</p>' : ''}

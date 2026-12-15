@@ -1,7 +1,4 @@
-# CUDA 12 Build von ONNX Runtime – CUDA/cuDNN kommen als pip-Pakete mit,
-# auf dem Host wird nur der NVIDIA-Treiber (>= 525) + nvidia-container-toolkit gebraucht.
-onnxruntime-gpu[cuda,cudnn]==1.23.2
-nvidia-cublas-cu12
+# Grundpakete (alle Varianten). ONNX Runtime steht in requirements-gpu.txt bzw. requirements-cpu.txt.
 numpy>=1.26,<3
 opencv-python-headless>=4.10
 fastapi>=0.115

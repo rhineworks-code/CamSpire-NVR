@@ -917,25 +917,36 @@ actions:
 ]},
 // ============================================================ 17
 { id: 'install', t: 'Installation & Betrieb', icon: 'server', s: [
+  { id: 'i-varianten', t: 'Varianten & Systemcheck', k: 'variante varianten lite cpu gpu prozessor grafikkarte größe image 9 gb systemcheck empfehlung installer install.sh ollama ki', h: `
+    <p>Es gibt drei Varianten von CamSpire. Der Installer prüft vorher den Rechner (Grafikkarte im Container nutzbar, Grafikspeicher, Kerne, Arbeitsspeicher, freier Platz, Anzahl Kameras), <b>empfiehlt</b> eine Variante und lädt nur diese:</p>
+    ${TABLE(['Variante', 'Größe ca.', 'Enthält'], [
+      ['<b>Grafikkarte</b>', '~9 GB', 'alles; Erkennung und Video-Dekodierung auf der NVIDIA-Karte'],
+      ['<b>Prozessor</b>', '~3 GB', 'alles ohne CUDA-Bibliotheken – die KI läuft auf dem Prozessor'],
+      ['<b>Lite</b>', '~2 GB', 'Objekte (kleineres Modell), Gesichter, Kennzeichen – ohne Bildsuche und Geräusch-Erkennung'],
+    ])}
+    <p>Der größte Teil der Grafikkarten-Variante sind die NVIDIA-Bibliotheken (CUDA, cuDNN) – dafür muss auf dem Rechner nur der Grafiktreiber installiert sein. Bei der Grafikkarten-Variante kann der Installer zusätzlich die <b>lokale KI-Beschreibung</b> (Ollama) mit einem passenden Modell einrichten.</p>
+    <p>Die installierte Variante steht unter <i>Einstellungen → System → Version & Updates</i>. Updates aus der App bleiben bei der Variante. <b>Wechseln:</b> Installer erneut starten. Nur prüfen: <code>./install.sh --check</code> bzw. <code>camspire-windows.cmd -Check</code>.</p>
+  ` },
   { id: 'i-voraus', t: 'Voraussetzungen', k: 'voraussetzungen nvidia treiber container toolkit docker proxmox lxc gpu', h: `
+    <p>Für <i>Prozessor</i> und <i>Lite</i> reicht Docker mit Compose ab 2.24. Für die Grafikkarte zusätzlich:</p>
     ${STEPS('NVIDIA-Treiber ab Version 525 (<code>nvidia-smi</code> funktioniert auf dem Host).',
       'NVIDIA Container Toolkit installieren und Docker dafür konfigurieren. Test: <code>docker run --rm --gpus all ubuntu nvidia-smi</code>',
       'In einer Proxmox-LXC müssen die GPU-Geräte durchgereicht und derselbe Treiber ohne Kernelmodul installiert sein.')}
     <p>CUDA und cuDNN bringt das Image selbst mit.</p>
   ` },
-  { id: 'i-install', t: 'Installation', k: 'installieren docker compose pull up clone ghcr', h: `
+  { id: 'i-install', t: 'Installation', k: 'installieren docker compose pull up clone ghcr install.sh', h: `
     <pre>git clone &lt;Repository&gt; ~/camspire-nvr
 cd ~/camspire-nvr
-docker compose pull &amp;&amp; docker compose up -d
+./install.sh
 docker compose logs -f camspire</pre>
-    <p>Danach <code>http://SERVER:5080</code> öffnen. Die API-Dokumentation steht unter <code>/api/docs</code>.</p>
+    <p><code>install.sh</code> macht den Systemcheck, empfiehlt eine Variante und startet CamSpire. Ohne Rückfrage: <code>./install.sh --variant gpu|cpu|lite</code> (mit <code>--ki</code> für die lokale KI). Danach <code>http://SERVER:5080</code> öffnen. Die API-Dokumentation steht unter <code>/api/docs</code>.</p>
   ` },
   { id: 'i-windows', t: 'Installation unter Windows', k: 'windows docker desktop wsl wsl2 grafiktreiber treiber nvidia fehler gpu count all powershell cmd', h: `
     <p>CamSpire läuft auch auf einem Windows-PC mit <b>Docker Desktop</b>. Dafür liegt im Repository <code>camspire-windows.cmd</code>:</p>
     ${STEPS('Docker Desktop installieren, unter <i>Settings → General</i> „Use the WSL 2 based engine“ und „Start Docker Desktop when you sign in“ einschalten.',
       'Aktuellen NVIDIA-Treiber <b>unter Windows</b> installieren. Im WSL-Linux <b>keinen</b> NVIDIA-Treiber und kein Container Toolkit installieren.',
       'Repository entpacken (z. B. nach <code>C:\\CamSpire</code>) und <code>camspire-windows.cmd</code> per Rechtsklick „Als Administrator ausführen“.')}
-    <p>Das Skript prüft Docker, WSL 2 und die Grafikkarte, testet CUDA im Container und richtet CamSpire mit oder – falls die Grafikkarte im Container nicht nutzbar ist – ohne Grafikkarte ein. Es zeigt dann die Meldung von Docker und die häufigsten Ursachen. Erneut starten = aktualisieren.</p>
+    <p>Das Skript macht den Systemcheck (Docker, WSL 2, Grafikkarte samt CUDA-Test mit einem kleinen Test-Image, Kerne, Arbeitsspeicher, Platz), empfiehlt eine Variante (siehe <i>Varianten & Systemcheck</i>) und lädt nur diese. Ist die Grafikkarte im Container nicht nutzbar, zeigt es die Meldung von Docker und die häufigsten Ursachen. Erneut starten = aktualisieren oder Variante wechseln.</p>
     ${TIP('<b>Fehler „Grafiktreiber konnte nicht geladen werden“ / „could not select device driver“:</b> Unter WSL 2 geht nur „alle Grafikkarten“. Die Linux-Datei <code>docker-compose.yml</code> fordert genau eine an und scheitert deshalb unter Windows – immer <code>camspire-windows.cmd</code> verwenden.')}
     <p>Für den Dauerbetrieb: Docker Desktop läuft erst nach der Anmeldung (PC sperren statt abmelden), Energiesparmodus im Netzbetrieb abschalten. Die ONVIF-Kamerasuche funktioniert unter Docker Desktop nicht – Kameras mit Adresse eintragen.</p>
   ` },

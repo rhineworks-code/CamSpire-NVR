@@ -1,0 +1,6 @@
+# Zusatz für Linux ohne NVIDIA-Grafikkarte (Varianten "cpu" und "lite"):
+# entfernt die Grafikkarten-Anforderung aus docker-compose.yml, sonst startet der Container nicht.
+# Wird von install.sh über COMPOSE_FILE in .env eingebunden (braucht Docker Compose >= 2.24).
+services:
+  camspire:
+    deploy: !reset {}

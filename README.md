@@ -32,7 +32,27 @@ lernender Gesichtserkennung und Home-Assistant-Anbindung über MQTT.
 
 Faustregel: 4-MP-Kamera, H.265, ~40 Ereignisse/Tag à 20 s → **etwa 150–300 MB pro Tag und Kamera**.
 
+## Varianten: welche Installation passt?
+
+Nicht jeder braucht alles – vor allem nicht die mehrere GB großen CUDA-Bibliotheken für die Grafikkarte. Deshalb gibt
+es drei Image-Varianten. Der **Installer** (`./install.sh` unter Linux, `camspire-windows.cmd` unter Windows) macht
+vorher einen **Systemcheck** (Grafikkarte im Container nutzbar? Grafikspeicher, Prozessorkerne, Arbeitsspeicher,
+freier Platz, geplante Anzahl Kameras), **empfiehlt** eine Variante und lädt nur die gewählte:
+
+| Variante | Image-Tag | Größe ca. | Enthält | Für wen |
+|---|---|---|---|---|
+| **Grafikkarte** | `:latest` | ~9 GB | alles; Erkennung + Video-Dekodierung auf der NVIDIA-Karte | PC/Server mit NVIDIA-Karte, viele Kameras |
+| **Prozessor** | `:cpu` | ~3 GB | alles, ohne CUDA – KI läuft auf dem Prozessor | ohne NVIDIA-Karte, ab ca. 4 Kernen / 8 GB |
+| **Lite** | `:lite` | ~2 GB | Objekte (kleineres Modell), Gesichter, Kennzeichen – **ohne** Bildsuche und Geräusch-Erkennung | schwache Rechner, wenige Kameras |
+
+Optional richtet der Installer bei der Grafikkarten-Variante auch die **lokale KI-Beschreibung** (Ollama, eigener
+Container `camspire-ollama`) mit einem zum Grafikspeicher passenden Modell ein. Die Variante steht danach unter
+*Einstellungen → System → Version & Updates*; Updates aus der App bleiben bei der gewählten Variante. **Wechseln:**
+Installer einfach erneut starten. Nur prüfen, nichts ändern: `./install.sh --check` bzw. `camspire-windows.cmd -Check`.
+
 ## Voraussetzungen (Host)
+
+Für die Varianten *Prozessor* und *Lite* reicht Docker mit Compose ≥ 2.24. Für die Grafikkarte zusätzlich:
 
 1. NVIDIA-Treiber **≥ 525** (`nvidia-smi` funktioniert auf dem Host)
 2. [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html):
@@ -57,9 +77,13 @@ echo <TOKEN> | docker login ghcr.io -u rhineworks-code --password-stdin
 
 git clone https://github.com/rhineworks-code/CamSpire-NVR.git ~/camspire-nvr
 cd ~/camspire-nvr
-docker compose pull && docker compose up -d
+./install.sh                 # Systemcheck, Empfehlung, Auswahl der Variante, Start
 docker compose logs -f camspire
 ```
+
+`install.sh` legt `.env` an (Variante, Updater-Token, Compose-Dateien) – ohne Rückfrage geht es mit
+`./install.sh --variant gpu|cpu|lite` (plus `--ki` für die lokale KI). Wer wie bisher nur
+`docker compose up -d` nutzt, bekommt weiter die Grafikkarten-Variante.
 
 Danach **http://SERVER:5080** öffnen – beim ersten Start landest du direkt in den **Einstellungen**
 und richtest dort Kameras, MQTT/Home Assistant und alles Weitere ein.
@@ -96,7 +120,7 @@ Besonderheiten hat:
 | Grafikkarte nur mit **WSL 2** (nicht mit Hyper-V) | Skript prüft das und sagt, was umzustellen ist |
 | Unter WSL 2 geht nur „alle Grafikkarten“ – `count: 1` aus der Linux-`docker-compose.yml` lässt den Start mit einem **Treiberfehler** scheitern | `docker-compose.windows-gpu.yml` mit `count: all` |
 | NVIDIA-Treiber gehört **nur nach Windows** – ein Linux-Treiber oder das Container Toolkit im WSL-Linux stört | Skript nennt die Ursache, wenn der Test scheitert |
-| Grafikkarte im Container nicht nutzbar | Skript testet CUDA im Container und richtet CamSpire sonst ohne Grafikkarte ein (läuft dann auf dem Prozessor) |
+| Grafikkarte im Container nicht nutzbar | Skript testet CUDA im Container **vor** dem großen Download und empfiehlt sonst die kleinere Prozessor-Variante |
 | Datenbank auf einem Windows-Ordner ist langsam/unzuverlässig | Aufnahmen + Datenbank in einem Docker-Volume (`camspire-media`), große Speicher per NAS |
 | Live-Bild per WebRTC von Handy/Tablet | WebRTC-Adresse = IP des Windows-PCs, Firewall-Freigabe |
 | `update.sh` ist ein Linux-Skript | `camspire-windows.cmd` installiert **und** aktualisiert |
@@ -109,9 +133,11 @@ Besonderheiten hat:
 2. Repository als ZIP herunterladen (oder `git clone`) und entpacken, z. B. nach `C:\CamSpire`.
 3. `camspire-windows.cmd` per **Rechtsklick → Als Administrator ausführen** (Administrator nur für die Firewall-Freigabe).
 
-Das Skript prüft Docker, WSL 2 und die Grafikkarte, lädt das Image, testet CUDA im Container, legt `.env` mit dem
+Das Skript macht den Systemcheck (Docker, WSL 2, Grafikkarte samt CUDA-Test im Container mit einem kleinen
+Test-Image, Kerne, Arbeitsspeicher, freier Platz), empfiehlt eine Variante, lädt nur diese, legt `.env` mit dem
 Updater-Token an, setzt die WebRTC-Adresse und startet CamSpire. Nur prüfen ohne etwas zu ändern:
-`camspire-windows.cmd -Check`, bewusst ohne Grafikkarte: `camspire-windows.cmd -Cpu`. Danach funktionieren auch
+`camspire-windows.cmd -Check`, ohne Rückfrage: `camspire-windows.cmd -Variant cpu` (bzw. `gpu`/`lite`, mit `-Ki`
+für die lokale KI). Danach funktionieren auch
 `docker compose ps/logs` im Ordner wie gewohnt (die Dateiauswahl steht in `.env`).
 
 **Dauerbetrieb unter Windows:** Docker Desktop startet erst nach der Windows-Anmeldung – PC sperren statt abmelden,

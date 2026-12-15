@@ -1,0 +1,2 @@
+# Varianten cpu + lite: ONNX Runtime nur für den Prozessor (ohne CUDA, ~50 MB statt mehrerer GB)
+onnxruntime==1.23.2

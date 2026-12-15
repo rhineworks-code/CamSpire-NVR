@@ -5,6 +5,7 @@ import asyncio
 import base64
 import json
 import logging
+import os
 import subprocess
 import threading
 import time
@@ -1101,6 +1102,7 @@ def create_app(ctx) -> FastAPI:
             "meta": {
                 "labels": [l for l in COCO if l in GROUPS], "groups": GROUPS,
                 "providers": available_providers(),
+                "variant": os.environ.get("CAMSPIRE_VARIANT") or "gpu",
                 "first_run": not paths.config.exists() or not ctx.cfg.cameras,
                 "config_path": str(paths.config),
                 "models": {"yolo": (paths.models / "yolo.onnx").exists(),

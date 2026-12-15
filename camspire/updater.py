@@ -29,7 +29,8 @@ class UpdateError(Exception):
 class Updater:
     def __init__(self, ctx) -> None:
         self.ctx = ctx
-        self.current = {"sha": os.environ.get("CAMSPIRE_SHA") or "dev", "date": os.environ.get("CAMSPIRE_BUILD_DATE") or None}
+        self.current = {"sha": os.environ.get("CAMSPIRE_SHA") or "dev", "date": os.environ.get("CAMSPIRE_BUILD_DATE") or None,
+                        "variant": os.environ.get("CAMSPIRE_VARIANT") or "gpu"}
         self.latest: dict | None = None
         self.error: str | None = None
         self._notified_file = Path(ctx.paths.config).parent / ".update-notified"
