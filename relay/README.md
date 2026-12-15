@@ -22,8 +22,9 @@ muss dadurch nichts einrichten: App installieren, „Auf diesem Gerät aktiviere
    ./update.sh
    ```
    Die Ausgabe sollte `"ok":true` und dein Projekt zeigen.
-3. Im Nginx Proxy Manager einen Proxy-Host anlegen: **camspire-push.lws88.de** → `SERVER:8095`, SSL mit Let's Encrypt.
-   Diese Adresse ist in CamSpire als Standard eingetragen. Eine andere Adresse geht mit `CAMSPIRE_PUSH_RELAY` in der
-   `.env` des CamSpire-Servers.
+3. Im Nginx Proxy Manager einen Proxy-Host anlegen: **push.camspire.de** → `SERVER:8095`, SSL mit Let's Encrypt.
+   CamSpire probiert der Reihe nach `https://push.camspire.de` und (als Rückfall für die Umstellung)
+   `https://camspire-push.lws88.de` und nimmt die erste Adresse, die als Relay antwortet. Eine andere Adresse geht
+   mit `CAMSPIRE_PUSH_RELAY` in der `.env` des CamSpire-Servers, leer gesetzt schaltet App-Push aus.
 
 Update: `./update.sh`.
