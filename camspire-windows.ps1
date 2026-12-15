@@ -11,7 +11,7 @@
   Voraussetzung: Docker Desktop mit WSL 2 (Linux-Container) und – für die Grafikkarte –
   ein aktueller NVIDIA-Treiber unter Windows. Im WSL-Linux selbst wird KEIN NVIDIA-Treiber installiert.
 #>
-param([switch]$Cpu, [switch]$Check, [ValidateSet('', 'gpu', 'cpu', 'lite')][string]$Variant = '', [switch]$Ki, [switch]$NoKi)
+param([switch]$Cpu, [switch]$Check, [ValidateSet('', 'gpu', 'cpu', 'lite')][string]$Variant = '', [switch]$Ki, [switch]$NoKi, [switch]$AfterReboot)
 
 $ErrorActionPreference = 'Continue'
 Set-Location -LiteralPath $PSScriptRoot
@@ -59,7 +59,25 @@ Info 'Systemcheck: Docker Desktop'
 if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
   Stop-With 'Docker ist nicht installiert. Docker Desktop installieren: https://www.docker.com/products/docker-desktop/'
 }
-$r = Docker-Run @('info', '--format', '{{.OSType}}|{{.KernelVersion}}|{{.ServerVersion}}|{{.NCPU}}|{{.MemTotal}}')
+if ($AfterReboot) { Write-Host '  Weiter nach dem Neustart: Docker Desktop ist installiert, jetzt wird CamSpire eingerichtet.'; Write-Host '' }
+$fmt = '{{.OSType}}|{{.KernelVersion}}|{{.ServerVersion}}|{{.NCPU}}|{{.MemTotal}}'
+$r = Docker-Run @('info', '--format', $fmt)
+if ($r.Code -ne 0) {
+  # Docker Desktop installiert, aber nicht gestartet -> starten und warten
+  $dd = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+  if (Test-Path $dd) {
+    Write-Host '    Docker Desktop wird gestartet – das kann beim ersten Mal ein paar Minuten dauern …'
+    Start-Process $dd | Out-Null
+    $limit = if ($AfterReboot) { 420 } else { 240 }
+    for ($s = 0; $s -lt $limit; $s += 5) {
+      Start-Sleep 5
+      $r = Docker-Run @('info', '--format', $fmt)
+      if ($r.Code -eq 0) { break }
+      Write-Host '.' -NoNewline
+    }
+    Write-Host ''
+  }
+}
 if ($r.Code -ne 0) {
   Stop-With "Docker Desktop läuft nicht (oder startet noch). Docker Desktop öffnen, warten bis unten links 'Engine running' steht, dann erneut starten.`n$($r.Out)"
 }

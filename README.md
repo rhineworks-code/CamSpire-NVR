@@ -125,13 +125,20 @@ Besonderheiten hat:
 | Live-Bild per WebRTC von Handy/Tablet | WebRTC-Adresse = IP des Windows-PCs, Firewall-Freigabe |
 | `update.sh` ist ein Linux-Skript | `camspire-windows.cmd` installiert **und** aktualisiert |
 
-**So geht's:**
+**Am einfachsten: Setup-Programm.** [CamSpire-Setup.exe](https://github.com/rhineworks-code/CamSpire-NVR/releases/download/windows-setup/CamSpire-Setup.exe)
+herunterladen und starten – *Weiter, Weiter, Fertig*. Fehlt Docker Desktop, lädt und installiert das Setup es samt
+WSL 2 und startet den PC neu; nach der Anmeldung geht die Einrichtung von selbst weiter (Systemcheck, Empfehlung der
+Variante, Start). Im Startmenü stehen danach *CamSpire öffnen*, *CamSpire einrichten oder Variante wechseln*,
+*System prüfen* und *Deinstallieren* (fragt, ob Aufnahmen und Einstellungen bleiben sollen). Das Setup baut GitHub
+Actions bei jeder neuen Version (`windows/camspire-setup.iss`, Inno Setup).
+
+**Oder von Hand:**
 
 1. [Docker Desktop](https://www.docker.com/products/docker-desktop/) installieren, *Settings → General → Use the WSL 2 based engine*
    und *Start Docker Desktop when you sign in* einschalten. Aktuellen NVIDIA-Treiber **unter Windows** installieren –
    im WSL-Linux **keinen** NVIDIA-Treiber und kein Container Toolkit installieren.
 2. Repository als ZIP herunterladen (oder `git clone`) und entpacken, z. B. nach `C:\CamSpire`.
-3. `camspire-windows.cmd` per **Rechtsklick → Als Administrator ausführen** (Administrator nur für die Firewall-Freigabe).
+3. `camspire-windows.cmd` doppelklicken (holt sich selbst Administratorrechte für die Firewall-Freigabe).
 
 Das Skript macht den Systemcheck (Docker, WSL 2, Grafikkarte samt CUDA-Test im Container mit einem kleinen
 Test-Image, Kerne, Arbeitsspeicher, freier Platz), empfiehlt eine Variante, lädt nur diese, legt `.env` mit dem
