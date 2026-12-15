@@ -1291,7 +1291,8 @@ async function applyUpdate(u) {
   const from = u.current.sha;
   const c = openModal('<div style="padding:32px;text-align:center"><div style="font-size:40px">⬆️</div><h2>Update wird eingespielt …</h2><p id="upd-msg" style="color:var(--muted)">Sicherung wird erstellt …</p></div>');
   const msg = (t) => { const el = $('#upd-msg', c); if (el) el.textContent = t; };
-  try { const r = await api('/api/update/apply', { method: 'POST' }); msg(r.finished ? 'Updater fertig – prüfe die Version …' : 'Neues Image wird geladen und gestartet …'); }
+  const LOAD = 'Neues Image wird geladen – je nach Größe und Internet einige Minuten. Das Fenster darf offen bleiben oder geschlossen werden, das Update läuft im Hintergrund weiter.';
+  try { const r = await api('/api/update/apply', { method: 'POST' }); msg(r.busy ? `Update läuft bereits. ${LOAD}` : r.finished ? 'Updater fertig – prüfe die Version …' : LOAD); }
   catch (e) {
     if (!/Failed to fetch|NetworkError|Load failed|Bad Gateway|Gateway|Service Unavailable/.test(e.message)) { closeModal(); toast(esc(e.message)); return; }
     msg('CamSpire startet neu …');
@@ -1302,7 +1303,9 @@ async function applyUpdate(u) {
       const v = await fetch('/api/health', { cache: 'no-store' }).then((r) => r.json());
       if (v.sha && v.sha !== from) { msg(`Fertig – Version ${v.version}. Lade neu …`); setTimeout(() => location.reload(), 1000); return; }
     } catch { msg('CamSpire startet neu …'); }
-    if (Date.now() - t0 > 300_000) { closeModal(); toast('Keine neue Version erkannt. Läuft der Updater? (docker logs camspire-updater)'); return; }
+    const min = Math.round((Date.now() - t0) / 60000);
+    if (min >= 1 && min < 30) msg(`Neues Image wird geladen … (${min} min). Das Update läuft im Hintergrund weiter, auch wenn du das Fenster schließt.`);
+    if (Date.now() - t0 > 1_800_000) { closeModal(); toast('Nach 30 Minuten noch keine neue Version. Details auf dem Server: docker logs camspire-updater'); return; }
     setTimeout(poll, 3000);
   };
   setTimeout(poll, 5000);
