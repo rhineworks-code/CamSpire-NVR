@@ -246,11 +246,22 @@ Save-Env
 Ok "Variante: $($names[$Variant]) (Image :$tag)$(if ($useKi) { ', mit lokaler KI' })"
 
 # ---------- 7. Erste Konfiguration: WebRTC-Adresse des PCs, ggf. KI ----------
-$ip = ''
+$ip = ''; $lan = ''
 try {
-  $ip = (Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } |
-         Select-Object -First 1).IPv4Address.IPAddress
+  $nic = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.NetAdapter.Status -eq 'Up' } | Select-Object -First 1
+  $ip = $nic.IPv4Address.IPAddress
+  # Heimnetz für die Kamerasuche (Docker Desktop sieht es nicht selbst), höchstens /22
+  $pl = [int]$nic.IPv4Address.PrefixLength; if ($pl -lt 22) { $pl = 24 }
+  $b = ([System.Net.IPAddress]::Parse($ip)).GetAddressBytes(); [array]::Reverse($b)
+  $mask = [uint32]([math]::Pow(2, 32) - [math]::Pow(2, 32 - $pl))
+  $n = [uint32]([BitConverter]::ToUInt32($b, 0) -band $mask)
+  $nb = [BitConverter]::GetBytes([uint32]$n); [array]::Reverse($nb)
+  $lan = "$(([System.Net.IPAddress]::new($nb)).ToString())/$pl"
 } catch {}
+if ($lan) {
+  Set-EnvValue 'CAMSPIRE_LAN' $lan 'Heimnetz für die Kamerasuche (gesetzt von camspire-windows.ps1)'; Save-Env
+  Ok "Heimnetz für die Kamerasuche: $lan"
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $PSScriptRoot 'config') | Out-Null
 $cfg = Join-Path $PSScriptRoot 'config\config.yml'
 if (-not (Test-Path $cfg)) {

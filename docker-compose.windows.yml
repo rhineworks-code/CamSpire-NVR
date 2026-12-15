@@ -21,6 +21,7 @@ services:
       - TZ=Europe/Berlin
       - UPDATE_TOKEN=${UPDATE_TOKEN:-}
       - UPDATE_URL=${UPDATE_URL:-http://updater:8080}
+      - CAMSPIRE_LAN=${CAMSPIRE_LAN:-}               # Heimnetz für die Kamerasuche (setzt camspire-windows.ps1)
     ports:
       - "${CAMSPIRE_WEB_PORT:-5080}:5080"           # Web-Oberfläche + API
       - "${CAMSPIRE_RTSP_PORT:-8554}:8554"          # RTSP-Restream (z. B. für Home Assistant)

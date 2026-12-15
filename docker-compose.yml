@@ -20,13 +20,14 @@ services:
       - DAC_READ_SEARCH
     security_opt:
       - apparmor:unconfined
-    # Für die ONVIF-Kamerasuche in den Einstellungen: Host-Netzwerk verwenden
-    # (dann den "ports:"-Block unten entfernen)
+    # Host-Netzwerk ist für die Kamerasuche nicht nötig (sie fragt jede Adresse direkt ab) –
+    # nur für den ONVIF-Rundruf per Multicast. Dann den "ports:"-Block unten entfernen.
     # network_mode: host
     environment:
       - TZ=Europe/Berlin
       - UPDATE_TOKEN=${UPDATE_TOKEN:-}               # erzeugt ./update.sh automatisch in .env
       - UPDATE_URL=${UPDATE_URL:-http://updater:8080}
+      - CAMSPIRE_LAN=${CAMSPIRE_LAN:-}               # Heimnetz für die Kamerasuche, z. B. 192.168.1.0/24 (sonst automatisch)
       # - CAMSPIRE_PUSH_RELAY=https://…        # eigenes Push-Relay für die Android-App (leer = App-Push aus)
     ports:
       # Host-Ports per .env änderbar (z. B. wenn die Standard-Ports schon belegt sind):

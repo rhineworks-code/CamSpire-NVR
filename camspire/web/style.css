@@ -1250,3 +1250,7 @@ mark.man-hit, .man-res mark { background: color-mix(in srgb, #ffd34d 55%, transp
 .pp-item.new { color: var(--accent); }
 .pp-item.new .pp-av { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .pp-empty { padding: 10px; color: var(--muted); font-size: 13px; }
+/* Kamerasuche */
+.o-net { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 8px; font-weight: 600; }
+.o-net input { width: 100%; font-weight: 400; }
+.onvif .chip { padding: 2px 8px; font-size: 12px; cursor: default; margin-left: 6px; vertical-align: middle; }

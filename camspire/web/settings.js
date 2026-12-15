@@ -257,7 +257,7 @@ async function tabCameras(el) {
     ${!cams.length ? `<div class="welcome card"><img src="/static/icon.svg" alt=""><div><h2>Willkommen bei CamSpire</h2>
       <p>Füge deine erste Kamera hinzu. Am einfachsten über eine Hersteller-Vorlage – oder lass CamSpire per ONVIF im Netzwerk suchen.</p></div></div>` : ''}
     <div class="row-actions"><button class="btn primary" id="cam-add">${H.ICON.plus} Kamera hinzufügen</button>
-      <button class="btn" id="cam-scan">Im Netzwerk suchen (ONVIF)</button></div>
+      <button class="btn" id="cam-scan">Kameras im Netzwerk suchen</button></div>
     <div class="cam-list">${cams.map(([id, c]) => {
       const st = { online: 'online', offline: 'offline', connecting: 'verbindet', stalled: 'hängt', starting: 'startet' }[stats[id]?.status] || 'neu';
       return `<div class="cam-row" data-id="${id}">
@@ -282,11 +282,11 @@ function newPtz() {
   return { enabled: false, host: '', port: 80, username: '', password: '', autotrack: false, track_motion: false, track_objects: ['person'], home_preset: '', return_after: 20, speed: 0.5, invert_pan: false, invert_tilt: false, settle: 1.5 };
 }
 
-export function openCameraEditor(id, preset = null) {
+export function openCameraEditor(id, preset = null, tplInit = null) {
   const isNew = !id;
   const cam = isNew ? Object.assign(newCamera(), preset || {}) : clone(S.cfg.cameras[id]);
   cam.ptz = { ...newPtz(), ...(cam.ptz || {}) };
-  const st = { id: id || '', tpl: { brand: 'hikvision', ip: '', u: 'admin', p: '' }, useGlobalObjects: !cam.objects, testImg: null,
+  const st = { id: id || '', tpl: { brand: 'hikvision', ip: '', u: 'admin', p: '', ...(tplInit || {}) }, useGlobalObjects: !cam.objects, testImg: null,
     res: { auto: !(cam.detect.width && cam.detect.height) } };
   const card = H.openModal(`
     <div class="m-head"><h2>${isNew ? 'Neue Kamera' : H.esc(cam.name)}</h2><span class="spacer"></span>
@@ -673,26 +673,59 @@ function segDist(p, a, b) {
 }
 
 // ---------------------------------------------------------------- ONVIF-Suche
+const ONVIF_NET_KEY = 'cs-onvif-net';
 function openOnvifScan() {
+  let saved = ''; try { saved = localStorage.getItem(ONVIF_NET_KEY) || ''; } catch {}
   const card = H.openModal(`
     <div class="m-head"><h2>Kameras im Netzwerk suchen</h2><span class="spacer"></span><button class="btn icon" data-close>${H.ICON.close}</button></div>
     <div class="m-body">
-      <p class="muted" style="margin:0">Sucht per ONVIF (WS-Discovery). Das funktioniert nur, wenn der Container im Host-Netzwerk läuft
-        (<code>network_mode: host</code> in docker-compose.yml) – sonst Kamera über „Kamera hinzufügen“ mit Hersteller-Vorlage anlegen.</p>
+      <p class="muted" style="margin:0">Sucht gründlich: ONVIF-Rundruf, Anfrage an jede Adresse im Netz und alle üblichen ONVIF-Ports
+        (80, 8000, 8080, 8899, 2020, 5000, 88, 888 u. a.) – klappt auch, wenn CamSpire in Docker ohne Host-Netzwerk läuft (z. B. unter Windows).
+        Dauert je nach Netz 5–20 Sekunden.</p>
+      <label class="o-net">Netzwerk<input type="text" id="o-net" value="${H.esc(saved)}" placeholder="automatisch – z. B. 192.168.1.0/24" autocapitalize="none" spellcheck="false"></label>
+      <div class="muted" id="o-hint" style="font-size:.85em;margin:-4px 0 0">Leer = automatisch erkannt. Mehrere mit Komma, einzelne Adressen oder Bereiche wie 192.168.1.20-60.</div>
       <div><button class="btn primary" id="o-scan">Suche starten</button></div>
       <div id="o-res"></div>
     </div>`);
+  const res = H.$('#o-res', card), netEl = H.$('#o-net', card);
+  const ipKey = (ip) => ip.split('.').map((x) => x.padStart(3, '0')).join('.');
   H.$('#o-scan', card).onclick = async () => {
-    const res = H.$('#o-res', card); res.innerHTML = '<span class="muted">Suche läuft (ca. 5 s) …</span>';
+    const btn = H.$('#o-scan', card); btn.disabled = true;
+    const net = netEl.value.trim();
+    try { if (net) localStorage.setItem(ONVIF_NET_KEY, net); else localStorage.removeItem(ONVIF_NET_KEY); } catch {}
+    const t0 = Date.now();
+    res.innerHTML = '<span class="muted" id="o-prog">Suche läuft …</span>';
+    const tick = setInterval(() => { const p = H.$('#o-prog', card); if (p) p.textContent = `Suche läuft … ${Math.round((Date.now() - t0) / 1000)} s`; }, 500);
     try {
-      const r = await H.api('/api/settings/onvif');
-      const devs = r.sources || [];
-      if (!devs.length) { res.innerHTML = '<div class="empty">Keine ONVIF-Kameras gefunden</div>'; return; }
-      res.innerHTML = devs.map((d, i) => `<div class="card onvif" data-i="${i}">
-        <div class="n">${H.esc(d.info || d.name)}</div><div class="muted">${H.esc(d.name)}</div>
+      const r = await H.api(`/api/settings/onvif/scan${net ? `?net=${encodeURIComponent(net)}` : ''}`);
+      if (r.need_network) {
+        res.innerHTML = `<div class="empty">Das Heimnetz konnte nicht automatisch erkannt werden (CamSpire läuft in Docker ohne Host-Netzwerk).<br>
+          Bitte oben das Netz eintragen, z. B. <code>192.168.1.0/24</code> – die ersten drei Zahlen der IP-Adresse deines PCs oder einer Kamera, dann <code>.0/24</code>.</div>`;
+        netEl.focus(); return;
+      }
+      if (!net && r.networks?.length) netEl.placeholder = `automatisch: ${r.networks.join(', ')}`;
+      const devs = r.devices || [], rtsp = r.rtsp || [];
+      const head = `<p class="muted" style="margin:8px 0">${r.hosts} Adressen in ${H.esc(r.networks.join(', '))} geprüft (${r.seconds} s): 
+        <b>${devs.length}</b> ONVIF-Kamera${devs.length === 1 ? '' : 's'}${rtsp.length ? `, ${rtsp.length} weitere${rtsp.length === 1 ? 's' : ''} Gerät${rtsp.length === 1 ? '' : 'e'} mit RTSP` : ''}.</p>`;
+      if (!devs.length && !rtsp.length) {
+        res.innerHTML = head + `<div class="empty">Keine Kameras gefunden.<br>Stimmt das Netz? Ist ONVIF in den Kameras eingeschaltet (oft unter Netzwerk → Erweitert → ONVIF bzw. „Plattformzugang“)?
+          Sonst Kamera über „Kamera hinzufügen“ mit Hersteller-Vorlage anlegen.</div>`;
+        return;
+      }
+      res.innerHTML = head + devs.map((d, i) => `<div class="card onvif" data-i="${i}">
+        <div class="n">${H.esc(d.info)}${d.known ? ' <span class="chip">bereits eingerichtet</span>' : ''}</div>
+        <div class="muted">${H.esc(d.ip)} · ONVIF-Port ${d.port} · gefunden per ${H.esc(d.via)}${d.ports?.length > 1 ? ` · offene Ports: ${d.ports.join(', ')}` : ''}</div>
         <div class="tpl-grid" style="margin-top:10px"><label>Benutzer<input type="text" value="admin" data-u></label><label>Passwort<input type="password" data-p></label></div>
-        <button class="btn small" data-load>Streams abrufen</button><div class="o-prof"></div></div>`).join('');
-      H.$$('.onvif', res).forEach((el) => {
+        <button class="btn small" data-load>Streams abrufen</button><div class="o-prof"></div></div>`).join('')
+        + (rtsp.length ? `<h4 style="margin:16px 0 6px">Weitere Geräte mit Videostream (RTSP), ohne ONVIF-Antwort</h4>
+          <p class="muted" style="margin:0 0 8px">Meist Kameras mit abgeschaltetem ONVIF – in der Kamera einschalten oder mit Hersteller-Vorlage anlegen.</p>`
+          + [...rtsp].sort((a, b) => ipKey(a.ip) < ipKey(b.ip) ? -1 : 1).map((d) => `<div class="card onvif rtsp" data-ip="${H.esc(d.ip)}">
+            <div class="n">${H.esc(d.ip)}${d.known ? ' <span class="chip">bereits eingerichtet</span>' : ''}</div><div class="muted">RTSP-Port ${d.port}</div>
+            <button class="btn small" data-tpl>Mit Hersteller-Vorlage anlegen</button></div>`).join('') : '');
+      H.$$('.onvif.rtsp', res).forEach((el) => {
+        H.$('[data-tpl]', el).onclick = () => openCameraEditor(null, { name: `Kamera ${el.dataset.ip.split('.').pop()}` }, { ip: el.dataset.ip });
+      });
+      H.$$('.onvif[data-i]', res).forEach((el) => {
         const d = devs[+el.dataset.i];
         H.$('[data-load]', el).onclick = async () => {
           const u = encodeURIComponent(H.$('[data-u]', el).value), p = encodeURIComponent(H.$('[data-p]', el).value);
@@ -700,18 +733,18 @@ function openOnvifScan() {
           const prof = H.$('.o-prof', el); prof.innerHTML = '<span class="muted">Frage Kamera ab …</span>';
           try {
             const pr = (await H.api(`/api/settings/onvif?src=${encodeURIComponent(src)}`)).sources.filter((s) => !s.url.includes('snapshot'));
-            if (!pr.length) { prof.innerHTML = '<span class="bad">Keine Streams</span>'; return; }
+            if (!pr.length) { prof.innerHTML = '<span class="bad">Keine Streams – Benutzer/Passwort richtig? Manche Kameras haben ein eigenes ONVIF-Konto.</span>'; return; }
             prof.innerHTML = `<div class="muted" style="margin:8px 0">${pr.length} Profile gefunden – meist ist das erste der Haupt-, das zweite der Substream.</div>
               <button class="btn primary small" data-take>Als Kamera übernehmen</button>`;
             H.$('[data-take]', prof).onclick = () => {
-              const host = (d.name || '').split(':')[0];
-              openCameraEditor(null, { name: `Kamera ${host.split('.').pop() || ''}`.trim(), main: pr[0].url, sub: pr[1]?.url || null,
+              openCameraEditor(null, { name: `Kamera ${d.ip.split('.').pop()}`, main: pr[0].url, sub: pr[1]?.url || null,
                 detect: { stream: pr[1] ? 'sub' : 'main', width: null, height: null, fps: 5, enabled: true } });
             };
           } catch (e) { prof.innerHTML = `<span class="bad">✕ ${H.esc(e.message)}</span>`; }
         };
       });
     } catch (e) { res.innerHTML = `<span class="bad">✕ ${H.esc(e.message)}</span>`; }
+    finally { clearInterval(tick); btn.disabled = false; }
   };
 }
 
