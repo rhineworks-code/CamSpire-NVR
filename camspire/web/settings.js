@@ -27,6 +27,10 @@ const TEMPLATES = {
 };
 
 const S = { cfg: null, orig: '', meta: null, tab: 'cameras', stats: null };
+// Hinweis, wenn ein Modell fehlt – in der Lite-Variante ist das gewollt
+const missingHint = (what) => S.meta?.variant === 'lite'
+  ? `${what} ist in der Variante „Lite“ nicht enthalten – zum Nachrüsten den Installer erneut starten und „Prozessor“ oder „Grafikkarte“ wählen`
+  : 'Modell fehlt im Image';
 const clone = (o) => JSON.parse(JSON.stringify(o));
 const getP = (o, p) => p.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 const setP = (o, p, v) => { const ks = p.split('.'); const last = ks.pop(); const t = ks.reduce((a, k) => (a[k] ??= {}), o); t[last] = v; };
@@ -328,7 +332,7 @@ export function openCameraEditor(id, preset = null) {
       </section>
       <section><h3>Sabotage & Geräusche</h3>
         ${row('Sabotage-Erkennung', toggle('tamper', 'cam'), 'meldet, wenn die Kamera verdeckt, unscharf, verdreht oder ausgefallen ist')}
-        ${row('Geräusche erkennen', '<div id="c-snd" style="width:100%"></div>', S.meta.models.audio ? 'braucht eine Kamera mit Mikrofon und Ton im Stream' : 'Geräusch-Modell fehlt im Image')}
+        ${row('Geräusche erkennen', '<div id="c-snd" style="width:100%"></div>', S.meta.models.audio ? 'braucht eine Kamera mit Mikrofon und Ton im Stream' : missingHint('Geräusch-Erkennung'))}
       </section>
       <section><h3>Türklingel</h3>
         ${row('Ist eine Türklingel', toggle('doorbell', 'cam'), 'Klingeln öffnet das Live-Bild in der App und schickt eine Push-Meldung (auch wenn unscharf)')}
@@ -725,7 +729,7 @@ function tabDetect(el) {
       ${row('Stillstand nach', range('objects.stationary_seconds', 10, 300, 5, 's'), 'z. B. geparktes Auto – danach endet das Ereignis')}
     </div>
     <div class="card form"><h3>Freitextsuche</h3>
-      ${row('Suche nach Bildinhalt', toggle('search.enabled'), S.meta.models.search ? 'z. B. „roter Transporter“, „Person mit Rucksack“ – jedes Ereignisbild wird dafür einmal von der KI beschrieben (GPU)' : 'Such-Modelle fehlen im Image')}
+      ${row('Suche nach Bildinhalt', toggle('search.enabled'), S.meta.models.search ? 'z. B. „roter Transporter“, „Person mit Rucksack“ – jedes Ereignisbild wird dafür einmal von der KI beschrieben (GPU)' : missingHint('Bildsuche'))}
     </div>
     <div class="card form"><h3>Sabotage-Erkennung</h3>
       <p class="muted" style="margin-top:0">Meldet, wenn eine Kamera blind ist: verdeckt oder zugesprüht, unscharf (Linse beschlagen/verschmiert), verdreht, ausgefallen – oder wenn die Aufnahme stockt. Pro Kamera im Kamera-Editor abschaltbar.</p>
@@ -735,7 +739,7 @@ function tabDetect(el) {
       ${row('Aufnahme-Lücke nach', range('tamper.gap_seconds', 60, 900, 30, 's'))}
     </div>
     <div class="card form"><h3>Geräusch-Erkennung</h3>
-      <p class="muted" style="margin-top:0">${S.meta.models.audio ? 'Hört über das Mikrofon der Kameras auf Glasbruch, Rauchmelder, Hundegebell, Schreie, Sirenen u. v. m. – KI auf der Grafikkarte. Welche Geräusche, stellst du pro Kamera im Kamera-Editor ein.' : '<span class="bad">Das Geräusch-Modell fehlt im Image.</span>'}</p>
+      <p class="muted" style="margin-top:0">${S.meta.models.audio ? 'Hört über das Mikrofon der Kameras auf Glasbruch, Rauchmelder, Hundegebell, Schreie, Sirenen u. v. m. – KI auf der Grafikkarte. Welche Geräusche, stellst du pro Kamera im Kamera-Editor ein.' : `<span class="bad">${missingHint('Geräusch-Erkennung')}</span>`}</p>
       ${row('Empfindlichkeit', range('sounds.min_score', 0.15, 0.8, 0.05, 'pct'), 'kleiner = empfindlicher, aber mehr Fehlalarme')}
       ${row('Gleiches Geräusch erneut nach', range('sounds.cooldown', 10, 600, 10, 's'))}
       <div id="d-snd"></div>

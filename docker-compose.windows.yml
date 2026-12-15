@@ -6,7 +6,7 @@
 # Danach gehen auch die üblichen Befehle (docker compose ps / logs …) – die Dateiauswahl steht in .env.
 services:
   camspire:
-    image: ghcr.io/rhineworks-code/camspire-nvr:latest
+    image: ghcr.io/rhineworks-code/camspire-nvr:${CAMSPIRE_IMAGE_TAG:-latest}   # Variante: latest (Grafikkarte) | cpu | lite – setzt camspire-windows.ps1 in .env
     container_name: camspire
     restart: unless-stopped
     labels:
@@ -35,6 +35,21 @@ services:
     tmpfs:
       - /tmp/cache:size=512m
 
+  # Optional: lokale KI für Ereignis-Beschreibungen (Ollama) – nur mit COMPOSE_PROFILES=ki in .env
+  # (bietet camspire-windows.ps1 an, wenn die Grafikkarte nutzbar ist).
+  ollama:
+    image: ollama/ollama:latest
+    container_name: camspire-ollama
+    profiles: [ki]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_KEEP_ALIVE=24h
+
   updater:
     image: ghcr.io/nicholas-fedor/watchtower:latest
     container_name: camspire-updater
@@ -51,3 +66,4 @@ services:
 
 volumes:
   camspire-media:
+  ollama:

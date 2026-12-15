@@ -1,0 +1,4 @@
+# Variante gpu: CUDA 12 Build von ONNX Runtime – CUDA/cuDNN kommen als pip-Pakete mit,
+# auf dem Host wird nur der NVIDIA-Treiber (>= 525) + nvidia-container-toolkit gebraucht.
+onnxruntime-gpu[cuda,cudnn]==1.23.2
+nvidia-cublas-cu12

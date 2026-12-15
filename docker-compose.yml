@@ -1,11 +1,13 @@
 services:
   camspire:
-    image: ghcr.io/rhineworks-code/camspire-nvr:latest
+    image: ghcr.io/rhineworks-code/camspire-nvr:${CAMSPIRE_IMAGE_TAG:-latest}   # Variante: latest (Grafikkarte) | cpu | lite – setzt install.sh in .env
     # Selbst bauen statt Image laden: "docker compose build" (z. B. anderes YOLO-Modell)
     build:
       context: .
       args:
         YOLO_MODEL: yolo11m        # yolo11n (sparsam) | yolo11s | yolo11m (genauer, Standard)
+        VARIANT: ${CAMSPIRE_VARIANT:-gpu}        # gpu | cpu | lite (setzt install.sh)
+        MODELSET: ${CAMSPIRE_MODELSET:-full}     # full | lite (lite: ohne Bildsuche + Geräusche)
     container_name: camspire
     restart: unless-stopped
     labels:
@@ -48,6 +50,28 @@ services:
               count: 1
               capabilities: [gpu, video, compute, utility]
 
+  # Optional: lokale KI für Ereignis-Beschreibungen (Ollama). Nur aktiv mit COMPOSE_PROFILES=ki in .env
+  # (bietet install.sh an, wenn eine Grafikkarte da ist). CamSpire erreicht es unter http://ollama:11434.
+  ollama:
+    image: ollama/ollama:latest
+    container_name: camspire-ollama
+    profiles: [ki]
+    restart: unless-stopped
+    volumes:
+      - ollama:/root/.ollama
+    environment:
+      - OLLAMA_FLASH_ATTENTION=1
+      - OLLAMA_KV_CACHE_TYPE=q8_0       # halbiert den Speicher für den Kontext
+      - OLLAMA_MAX_LOADED_MODELS=1
+      - OLLAMA_KEEP_ALIVE=24h           # Modell bleibt geladen -> schnelle Antworten
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu, compute, utility]
+
   # Updater: zieht auf Knopfdruck in der App (System → Version & Updates) das neue Image und startet CamSpire neu.
   # Nur er hat Zugriff auf Docker; nach außen ist er nicht erreichbar (kein Port).
   updater:
@@ -66,3 +90,6 @@ services:
     labels:
       - com.centurylinklabs.watchtower.enable=false
       - com.centurylinklabs.watchtower.scope=camspire
+
+volumes:
+  ollama:

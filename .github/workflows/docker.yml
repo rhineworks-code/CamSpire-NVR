@@ -16,6 +16,14 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Drei Image-Varianten (Auswahl im Installer): gpu = :latest, cpu = :cpu, lite = :lite
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { variant: gpu,  modelset: full, tag: latest, suffix: "",      yolo: yolo11m, cache: buildkit }
+          - { variant: cpu,  modelset: full, tag: cpu,    suffix: "-cpu",  yolo: yolo11m, cache: cpu }
+          - { variant: lite, modelset: lite, tag: lite,   suffix: "-lite", yolo: yolo11s, cache: lite }
     steps:
       - name: Platz schaffen (CUDA-Libs + Modell-Build sind groß)
         run: |
@@ -42,10 +50,11 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE }}
+          flavor: latest=false
           tags: |
-            type=raw,value=latest,enable={{is_default_branch}}
-            type=sha,format=short
-            type=ref,event=tag
+            type=raw,value=${{ matrix.tag }},enable={{is_default_branch}}
+            type=sha,format=short,suffix=${{ matrix.suffix }}
+            type=ref,event=tag,suffix=${{ matrix.suffix }}
 
       - uses: docker/build-push-action@v6
         with:
@@ -56,5 +65,8 @@ jobs:
           build-args: |
             GIT_SHA=${{ github.sha }}
             BUILD_DATE=${{ github.event.head_commit.timestamp }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            VARIANT=${{ matrix.variant }}
+            MODELSET=${{ matrix.modelset }}
+            YOLO_MODEL=${{ matrix.yolo }}
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.cache }}
