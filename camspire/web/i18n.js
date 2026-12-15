@@ -41,6 +41,7 @@ const EN = {
   Erkennung: 'Detection', 'Alarm & Kennzeichen': 'Alarm & plates', 'Aufnahme & Speicher': 'Recording & storage', 'Home Assistant': 'Home Assistant',
   Netzwerk: 'Network', Benutzer: 'Users', Darstellung: 'Appearance', Trainingsdaten: 'Training data', Sprache: 'Language', Design: 'Design',
   // Kameras
+  'Seitenleiste einklappen': 'Collapse sidebar', 'Seitenleiste ausklappen': 'Expand sidebar', 'Einklappen': 'Collapse',
   'Kamera hinzufügen': 'Add camera', 'Kameras im Netzwerk suchen': 'Search network for cameras', 'Im Netzwerk suchen (ONVIF)': 'Search network (ONVIF)',
   Hauptstream: 'Main stream', Substream: 'Sub stream', 'Erkennung aktiv': 'Detection enabled', 'Erkennungs-Stream': 'Detection stream',
   'Bilder pro Sekunde': 'Frames per second', 'GPU-Dekodierung (NVDEC)': 'GPU decoding (NVDEC)', Objekte: 'Objects', Gesichtserkennung: 'Face recognition',
