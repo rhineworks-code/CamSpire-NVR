@@ -1412,6 +1412,26 @@ const can = (p) => state.me && (state.me.is_admin || state.me.perms.includes(p))
 const PAGE_PERM = { live: ['live'], history: ['history'], events: ['events'], faces: ['events', 'faces'], settings: [] };
 const pageAllowed = (pg) => (PAGE_PERM[pg] || []).length === 0 || PAGE_PERM[pg].some(can);
 
+// Seitenleiste ein-/ausklappen (nur Desktop; gilt pro Gerät)
+function navTitles() {
+  const mini = document.documentElement.classList.contains('nav-mini');
+  document.querySelectorAll('.nav > a[data-page]').forEach((a) => { const s = a.querySelector('span'); if (mini && s) a.title = s.textContent; else a.removeAttribute('title'); });
+  const b = $('#nav-toggle'); if (!b) return;
+  const t = mini ? 'Seitenleiste ausklappen' : 'Seitenleiste einklappen';
+  b.title = t; b.setAttribute('aria-label', t); b.setAttribute('aria-expanded', String(!mini));
+}
+function setNavMini(mini) {
+  document.documentElement.classList.toggle('nav-mini', mini);
+  try { localStorage.setItem('cs-nav', mini ? 'mini' : 'full'); } catch {}
+  navTitles();
+}
+$('#nav-toggle')?.addEventListener('click', () => setNavMini(!document.documentElement.classList.contains('nav-mini')));
+document.addEventListener('keydown', (e) => {   // Strg+B wie in vielen Programmen
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'b' && !e.target.closest?.('input, textarea, select, [contenteditable]')) {
+    e.preventDefault(); setNavMini(!document.documentElement.classList.contains('nav-mini'));
+  }
+});
+
 function applyNav() {
   $$('.nav a[data-page]').forEach((a) => { a.hidden = !pageAllowed(a.dataset.page); });
   if (state.me?.is_admin && !applyNav.upd) { applyNav.upd = true; api('/api/update').then(updateBadge).catch(() => {}); }
@@ -1429,7 +1449,7 @@ function applyNav() {
     new MutationObserver(placeArm).observe(main, { childList: true });
     MOBILE.addEventListener?.('change', placeArm);
   }
-  renderArm(); placeArm();
+  renderArm(); placeArm(); navTitles();
 }
 
 let armEl = null;   // bleibt erhalten, auch wenn die Seite (mit ihrer Kopfzeile) neu gezeichnet wird

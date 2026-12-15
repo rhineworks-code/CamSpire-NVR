@@ -915,6 +915,8 @@ actions:
       '<b>Gestreckt:</b> ganze Bildschirmbreite, auf sehr breiten Monitoren bis zu drei Spalten.',
       '<b>Normal:</b> schmal und linksbündig wie früher.')}
     <p>Auf Laptops und Handys macht die Einstellung kaum einen Unterschied – dort wird ohnehin die verfügbare Breite genutzt.</p>` },
+  { id: 'l-seitenleiste', t: 'Seitenleiste einklappen', k: 'seitenleiste menü einklappen ausklappen schmal symbole navigation strg+b', h: `
+    <p>Unten in der Seitenleiste klappt <b>„Einklappen“</b> das Menü auf eine schmale Leiste mit Symbolen ein – mehr Platz für Kamerabilder und Verlauf. Der Pfeil klappt es wieder aus, die Namen stehen beim Darüberfahren als Hinweis. Tastenkürzel: <b>Strg + B</b>. Gilt pro Gerät und bleibt gespeichert; auf dem Handy gibt es stattdessen die Leiste unten.</p>` },
   { id: 'l-sprache', t: 'Sprache', k: 'sprache englisch deutsch english language', h: `
     <p><b>Sprache der Oberfläche</b>: Deutsch oder English, pro Gerät. Das Handbuch ist derzeit nur auf Deutsch verfügbar.</p>
   ` },

@@ -1254,3 +1254,26 @@ mark.man-hit, .man-res mark { background: color-mix(in srgb, #ffd34d 55%, transp
 .o-net { display: flex; flex-direction: column; gap: 4px; margin: 12px 0 8px; font-weight: 600; }
 .o-net input { width: 100%; font-weight: 400; }
 .onvif .chip { padding: 2px 8px; font-size: 12px; cursor: default; margin-left: 6px; vertical-align: middle; }
+
+/* ---------- Seitenleiste einklappen (Desktop) ---------- */
+.nav-toggle { display: flex; align-items: center; gap: 12px; padding: 9px 12px; margin-top: 2px; border: 0; border-radius: 12px;
+  background: none; color: var(--muted); cursor: pointer; font-size: 12px; text-align: left; }
+.nav-toggle:hover { background: var(--panel); color: var(--text); }
+.nav-toggle svg { transition: transform .2s; }
+.nav, main, .savebar { transition: width .2s, margin-left .2s, left .2s, padding .2s; }
+@media (min-width: 861px) {
+  :root.nav-mini { --nav-w: 76px; }
+  .nav-mini .nav { padding: 20px 10px; overflow: hidden; }
+  .nav-mini .brand { justify-content: center; padding: 4px 0 20px; }
+  .nav-mini .brand .wm, .nav-mini .nav > a span, .nav-mini .conn span, .nav-mini .nav-toggle span,
+  .nav-mini .arm-btn span, .nav-mini .me-link span { display: none; }
+  .nav-mini .nav > a, .nav-mini .nav-toggle { justify-content: center; padding: 11px 0; }
+  .nav-mini .nav-toggle svg { transform: rotate(180deg); }
+  .nav-mini .nav .badge { position: absolute; top: 3px; right: 6px; margin: 0; padding: 1px 5px; font-size: 10px; }
+  .nav-mini .arm-btn { justify-content: center; padding: 9px 0; }
+  .nav-mini .me-chip { flex-direction: column; padding: 8px 0 0; gap: 2px; }
+  .nav-mini .me-link { flex: none; padding: 4px; }
+  .nav-mini .conn { justify-content: center; padding: 10px 0; }
+}
+@media (max-width: 860px) { .nav-toggle { display: none; } }
+[data-theme="material"] .nav-toggle { display: none; }   /* Material ist schon schmal */
