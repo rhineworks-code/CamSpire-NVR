@@ -1,0 +1,64 @@
+name: Windows-Setup bauen
+
+# Baut CamSpire-Setup.exe (Inno Setup) und legt es im Release "windows-setup" ab:
+# https://github.com/rhineworks-code/CamSpire-NVR/releases/download/windows-setup/CamSpire-Setup.exe
+on:
+  push:
+    branches: [main]
+    paths:
+      - windows/**
+      - camspire-windows.*
+      - docker-compose.windows*.yml
+      - camspire/__init__.py
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  setup:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version lesen
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path camspire/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          "CAMSPIRE_VERSION=$v" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          Write-Host "Version $v"
+
+      - name: Inno Setup bereitstellen
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          if (-not (Test-Path $iscc)) { throw "ISCC nicht gefunden" }
+          "ISCC=$iscc" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: Setup bauen
+        shell: pwsh
+        run: |
+          & $env:ISCC windows\camspire-setup.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup fehlgeschlagen" }
+          Get-Item dist\CamSpire-Setup.exe | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CamSpire-Setup
+          path: dist/CamSpire-Setup.exe
+
+      - name: Im Release "windows-setup" veröffentlichen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $notes = "CamSpire NVR $env:CAMSPIRE_VERSION für Windows. CamSpire-Setup.exe herunterladen und starten - fehlt Docker Desktop, wird es mitinstalliert. Danach prüft CamSpire den PC und empfiehlt die passende Variante."
+          gh release view windows-setup *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create windows-setup --title "CamSpire für Windows (Setup)" --notes $notes --latest=false --target $env:GITHUB_SHA
+          } else {
+            gh release edit windows-setup --notes $notes --title "CamSpire für Windows (Setup) $env:CAMSPIRE_VERSION"
+          }
+          gh release upload windows-setup dist\CamSpire-Setup.exe --clobber
