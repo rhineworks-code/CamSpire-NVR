@@ -155,6 +155,8 @@ class Updater:
             return {"started": True}            # läuft – CamSpire startet gleich neu
         except Exception as e:
             raise UpdateError(502, f"Updater nicht erreichbar ({e}). Läuft der Container camspire-updater?")
+        if r.status_code == 429:                 # Updater ist schon dabei (lädt noch das Image)
+            return {"started": True, "busy": True}
         if r.status_code in (401, 403):
             raise UpdateError(502, "Der Updater lehnt das Token ab (UPDATE_TOKEN in .env prüfen).")
         if r.status_code >= 400:
