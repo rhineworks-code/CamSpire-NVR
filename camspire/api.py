@@ -1340,6 +1340,21 @@ def create_app(ctx) -> FastAPI:
             raise HTTPException(422, _validation_msg(e))
         return await asyncio.to_thread(Storage.test, sc)
 
+    @app.get("/api/settings/onvif/scan")
+    async def onvif_scan(net: str = ""):
+        """Gründliche Kamerasuche: WS-Discovery (Multicast + Unicast) und Scan der ONVIF-/RTSP-Ports."""
+        from . import discovery
+        guessed = discovery.guess_networks(ctx.cfg)
+        try:
+            nets = discovery.parse_networks(net) if net.strip() else discovery.parse_networks(",".join(guessed))
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+        if not nets:
+            return {"networks": [], "guessed": guessed, "need_network": True, "devices": [], "rtsp": []}
+        r = await discovery.scan(nets, discovery.known_hosts(ctx.cfg), discovery.own_hosts(ctx.cfg))
+        r["guessed"] = guessed
+        return r
+
     @app.get("/api/settings/onvif")
     async def onvif(src: str | None = None):
         try:

@@ -181,6 +181,13 @@ if [ "$KI" = yes ]; then envset COMPOSE_PROFILES ki "Zusätze: ki = lokale KI (O
 elif grep -q '^COMPOSE_PROFILES=' .env; then sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' .env; fi
 ok "Variante: $VARIANT (Image :$TAG)$([ "$KI" = yes ] && echo ", mit lokaler KI")"
 
+# Heimnetz für die Kamerasuche (im Docker-Bridge-Netz sieht CamSpire es nicht selbst)
+if [ -z "$(envget CAMSPIRE_LAN)" ] && command -v ip >/dev/null; then
+  DEV=$(ip route show default 2>/dev/null | awk '{for(i=1;i<=NF;i++) if($i=="dev"){print $(i+1); exit}}')
+  LAN=$([ -n "$DEV" ] && ip -4 route show dev "$DEV" scope link 2>/dev/null | awk '$1 ~ /\// {print $1; exit}')
+  case "$LAN" in */2[2-9]|*/3[0-2]) envset CAMSPIRE_LAN "$LAN" "Heimnetz für die Kamerasuche (gesetzt von install.sh)"; ok "Heimnetz für die Kamerasuche: $LAN";; esac
+fi
+
 mkdir -p config media
 if [ "$KI" = yes ] && [ ! -s config/config.yml ]; then
   printf 'genai:\n  enabled: true\n  url: http://ollama:11434\n  model: %s\n' "$MODEL" > config/config.yml

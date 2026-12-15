@@ -148,8 +148,8 @@ für die lokale KI). Danach funktionieren auch
 `docker compose ps/logs` im Ordner wie gewohnt (die Dateiauswahl steht in `.env`).
 
 **Dauerbetrieb unter Windows:** Docker Desktop startet erst nach der Windows-Anmeldung – PC sperren statt abmelden,
-Energiesparmodus/Ruhezustand im Netzbetrieb abschalten. Die ONVIF-Kamerasuche findet unter Docker Desktop keine
-Kameras (kein Host-Netzwerk) – Kameras einfach mit Adresse eintragen. Für einen reinen NVR-Rechner ist Linux die
+Energiesparmodus/Ruhezustand im Netzbetrieb abschalten. Die Kamerasuche klappt auch unter Docker Desktop: Sie fragt
+jede Adresse im Heimnetz direkt ab (das Netz trägt der Installer als `CAMSPIRE_LAN` in `.env` ein). Für einen reinen NVR-Rechner ist Linux die
 bessere Wahl; Windows eignet sich gut, wenn der PC ohnehin durchläuft.
 
 ## Anmeldung, Benutzer & Rechte
@@ -272,8 +272,12 @@ Neu gestartet wird nur, was betroffen ist (z. B. nur die geänderte Kamera).
 * **Kameras:** Hersteller-Vorlagen (Hikvision, Dahua, Reolink, Tapo, Axis, Foscam, Uniview, ONVIF) erzeugen die
   RTSP-Adressen aus IP/Benutzer/Passwort. „Testen“ zeigt Codec, Auflösung, fps und ein Vorschaubild.
 * **Zonen & Masken** werden direkt ins Kamerabild geklickt (Punkte ziehen, Doppelklick löscht).
-* **ONVIF-Suche** findet Kameras im Netzwerk – dafür muss der Container im Host-Netzwerk laufen
-  (`network_mode: host` in `docker-compose.yml`, siehe Kommentar dort).
+* **Kamerasuche** findet Kameras im Netzwerk auf drei Wegen: ONVIF-Rundruf (WS-Discovery per Multicast), dieselbe
+  Anfrage direkt an jede Adresse (UDP 3702) und ein Scan der üblichen ONVIF-Ports (80, 8000, 8080, 8899, 2020, 5000,
+  81, 82, 85, 88, 888, 8001, 8081, 8088, 8999, 9000, 10080, 6688, 7080, 1018, 18080, 443, 8443) mit echter
+  ONVIF-Prüfung. Geräte mit offenem RTSP-Port (554, 8554, 10554, 5543) ohne ONVIF-Antwort werden extra gelistet.
+  Das geht auch ohne Host-Netzwerk; das Netz wird automatisch erkannt (Netzwerk-Schnittstellen, WebRTC-Adresse,
+  vorhandene Kameras, `CAMSPIRE_LAN` in `.env`) oder im Suchdialog eingetragen, z. B. `192.168.1.0/24`.
 * **Erkennung, Gesichter, Aufnahme & Speicher, Home Assistant (mit Verbindungstest), Zugang & WebRTC.**
 * Gespeichert wird in `config/config.yml` (vorheriger Stand als `config.yml.bak`), Export/Import oben rechts.
   Die Datei kann weiterhin per Hand bearbeitet werden – dann den Container neu starten.

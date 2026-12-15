@@ -378,10 +378,14 @@ export const MANUAL = [
     ])}
     ${TIP('Passt keine Vorlage, steht die RTSP-Adresse im Handbuch der Kamera. Sie sieht meist so aus: <code>rtsp://benutzer:passwort@192.168.1.50:554/…</code>')}
   ` },
-  { id: 'c-onvif', t: 'Kameras im Netzwerk suchen (ONVIF)', k: 'onvif suche finden netzwerk scannen streams abrufen', h: `
-    <p><b>„Im Netzwerk suchen (ONVIF)“</b> findet Kameras automatisch. Gefundene Kamera wählen, Benutzer und Passwort eintragen,
+  { id: 'c-onvif', t: 'Kameras im Netzwerk suchen (ONVIF)', k: 'onvif suche finden netzwerk scannen streams abrufen port ports 8899 2020 8000 rtsp ws-discovery', h: `
+    <p><b>„Kameras im Netzwerk suchen“</b> findet Kameras automatisch. Gefundene Kamera wählen, Benutzer und Passwort eintragen,
     <b>„Streams abrufen“</b> und <b>„Als Kamera übernehmen“</b>.</p>
-    ${NOTE('Die Suche funktioniert nur, wenn der Container im Host-Netzwerk läuft (<code>network_mode: host</code>). Sonst die Kamera einfach von Hand eintragen.')}
+    <p>Gesucht wird auf drei Wegen gleichzeitig: ONVIF-Rundruf, dieselbe Anfrage direkt an jede Adresse im Netz und ein Scan aller üblichen ONVIF-Ports
+    (80, 8000, 8080, 8899, 2020, 5000, 88, 888 und weitere) mit echter ONVIF-Prüfung. Das klappt auch, wenn CamSpire in Docker ohne Host-Netzwerk läuft (z. B. unter Windows).</p>
+    ${LIST('<b>Netzwerk:</b> wird automatisch erkannt. Klappt das nicht, oben eintragen, z. B. <code>192.168.1.0/24</code> – mehrere mit Komma, auch einzelne Adressen oder Bereiche wie <code>192.168.1.20-60</code>.',
+      '<b>Weitere Geräte mit RTSP:</b> antworten nicht auf ONVIF, liefern aber Video – meist ist ONVIF in der Kamera abgeschaltet. Einschalten oder mit Hersteller-Vorlage anlegen.',
+      '<b>Keine Streams trotz Kamera:</b> Viele Kameras haben ein eigenes ONVIF-Konto (z. B. Tapo: „Kamerakonto“ in der App, Hikvision: ONVIF-Benutzer unter Netzwerk → Erweitert).')}
   ` },
   { id: 'c-erkennung', t: 'Erkennung pro Kamera', k: 'erkennung aktiv stream fps bilder pro sekunde auflösung nvdec objekte bewegung empfindlichkeit mindestgröße', h: `
     ${FIELDS([
@@ -949,7 +953,7 @@ docker compose logs -f camspire</pre>
       'Repository entpacken (z. B. nach <code>C:\\CamSpire</code>) und <code>camspire-windows.cmd</code> doppelklicken (fragt selbst nach Administratorrechten).')}
     <p>Das Skript macht den Systemcheck (Docker, WSL 2, Grafikkarte samt CUDA-Test mit einem kleinen Test-Image, Kerne, Arbeitsspeicher, Platz), empfiehlt eine Variante (siehe <i>Varianten & Systemcheck</i>) und lädt nur diese. Ist die Grafikkarte im Container nicht nutzbar, zeigt es die Meldung von Docker und die häufigsten Ursachen. Erneut starten = aktualisieren oder Variante wechseln.</p>
     ${TIP('<b>Fehler „Grafiktreiber konnte nicht geladen werden“ / „could not select device driver“:</b> Unter WSL 2 geht nur „alle Grafikkarten“. Die Linux-Datei <code>docker-compose.yml</code> fordert genau eine an und scheitert deshalb unter Windows – immer <code>camspire-windows.cmd</code> verwenden.')}
-    <p>Für den Dauerbetrieb: Docker Desktop läuft erst nach der Anmeldung (PC sperren statt abmelden), Energiesparmodus im Netzbetrieb abschalten. Die ONVIF-Kamerasuche funktioniert unter Docker Desktop nicht – Kameras mit Adresse eintragen.</p>
+    <p>Für den Dauerbetrieb: Docker Desktop läuft erst nach der Anmeldung (PC sperren statt abmelden), Energiesparmodus im Netzbetrieb abschalten. Die Kamerasuche klappt auch unter Docker Desktop – sie fragt jede Adresse im Heimnetz direkt ab.</p>
   ` },
   { id: 'i-modell', t: 'Größe des Erkennungsmodells', k: 'yolo modell größe yolo11n yolo11s yolo11m vram', h: `
     ${TABLE(['Modell', 'Grafikspeicher', 'Zeit/Bild', 'Wann'], [
