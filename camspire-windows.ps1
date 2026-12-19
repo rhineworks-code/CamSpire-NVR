@@ -242,6 +242,12 @@ if ($Variant -eq 'gpu') { $files += ';docker-compose.windows-gpu.yml' }
 Set-EnvValue 'COMPOSE_FILE' $files 'Welche Compose-Dateien Docker verwendet (gesetzt von camspire-windows.ps1)'
 if ($useKi) { Set-EnvValue 'COMPOSE_PROFILES' 'ki' 'Zusätze: ki = lokale KI (Ollama)' }
 elseif (Get-EnvValue 'COMPOSE_PROFILES') { Set-EnvValue 'COMPOSE_PROFILES' '' }
+if (-not (Get-EnvValue 'CAMSPIRE_MEM_LIMIT')) {
+  # Arbeitsspeicher begrenzen (Docker Desktop hat ohnehin nur einen Teil des PCs) – CamSpire räumt darunter selbst auf
+  $ml = [math]::Max(3, [int][math]::Floor($ram * 0.8))
+  Set-EnvValue 'CAMSPIRE_MEM_LIMIT' "${ml}g" 'Obergrenze Arbeitsspeicher für CamSpire (0 = keine)'
+  Ok "Arbeitsspeicher-Grenze: $ml GB – änderbar in .env (CAMSPIRE_MEM_LIMIT)"
+}
 Save-Env
 Ok "Variante: $($names[$Variant]) (Image :$tag)$(if ($useKi) { ', mit lokaler KI' })"
 

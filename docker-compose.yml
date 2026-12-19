@@ -14,6 +14,9 @@ services:
       - com.centurylinklabs.watchtower.enable=true      # darf vom Updater aktualisiert werden
       - com.centurylinklabs.watchtower.scope=camspire
     shm_size: 256mb
+    # Obergrenze für den Arbeitsspeicher (z. B. 6g). Darüber räumt CamSpire selbst auf, statt dass der
+    # Rechner Prozesse beendet. 0 = keine Grenze. Setzt install.sh in .env (CAMSPIRE_MEM_LIMIT).
+    mem_limit: ${CAMSPIRE_MEM_LIMIT:-0}
     # Erlaubt das Einbinden einer Netzwerkfestplatte (SMB/NFS) aus den Einstellungen heraus
     cap_add:
       - SYS_ADMIN

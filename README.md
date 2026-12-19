@@ -731,6 +731,15 @@ Kamera ──RTSP──► go2rtc ──┬──► ffmpeg (NVDEC) ► Bewegung
 
 Vollständig unter `/api/docs`.
 
+## Arbeitsspeicher begrenzen
+
+Damit CamSpire nie den ganzen Rechner volllaufen lässt, gibt es eine Obergrenze: `CAMSPIRE_MEM_LIMIT=6g` in der
+`.env`, danach `docker compose up -d`. Der Installer setzt sie automatisch (Linux ca. 60 % des Arbeitsspeichers,
+Windows 80 % dessen, was Docker Desktop hat). Unterhalb der Grenze räumt CamSpire selbst auf: ab 80 % gibt es Speicher
+frei, ab 92 % leert es Warteschlangen, startet einen auffällig großen ffmpeg neu und meldet sich bei Admins.
+*Einstellungen → System → Arbeitsspeicher* zeigt Belegung, Grenze und die größten Prozesse; dort lässt sich auch eine
+eigene, niedrigere Grenze setzen.
+
 ## Fehlersuche
 
 | Problem | Lösung |

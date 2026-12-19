@@ -311,6 +311,10 @@ class CameraCfg(BaseModel):
         return f"{self.id}_sub" if (source == "sub" and self.sub) else self.id
 
 
+class MemoryCfg(BaseModel):
+    limit_mb: int = Field(0, ge=0)       # eigene Grenze in MB (0 = nur Docker-Grenze bzw. Rechner)
+
+
 class Config(BaseModel):
     auth: AuthCfg = Field(default_factory=AuthCfg)
     mqtt: MqttCfg = Field(default_factory=MqttCfg)
@@ -329,6 +333,7 @@ class Config(BaseModel):
     sounds: SoundsCfg = Field(default_factory=SoundsCfg)
     genai: GenAiCfg = Field(default_factory=GenAiCfg)
     summary: SummaryCfg = Field(default_factory=SummaryCfg)
+    memory: MemoryCfg = Field(default_factory=MemoryCfg)
     cameras: dict[str, CameraCfg] = Field(default_factory=dict)
     go2rtc: dict[str, Any] = Field(default_factory=dict)
 

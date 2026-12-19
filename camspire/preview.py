@@ -36,7 +36,7 @@ class PreviewStore:
         self.ctx = ctx
         self.root: Path = ctx.paths.media / "previews"
         self.root.mkdir(parents=True, exist_ok=True)
-        self.q: "queue.Queue[tuple[str, np.ndarray, float]]" = queue.Queue(maxsize=64)
+        self.q: "queue.Queue[tuple[str, np.ndarray, float]]" = queue.Queue(maxsize=12)
         self._last: dict[str, float] = {}
         self._idx: dict[tuple[str, int], list[float]] = {}
         threading.Thread(target=self._writer, name="preview-write", daemon=True).start()
