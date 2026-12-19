@@ -136,6 +136,8 @@ class Context:
             threading.Thread(target=self._probe_codecs, args=(cid, self.cfg.cameras[cid]), daemon=True).start()
         self.retention.start()
         threading.Thread(target=self._stats_loop, name="stats", daemon=True).start()
+        from .memguard import MemGuard
+        self.memguard = MemGuard(self)
         threading.Thread(target=self._start_sounds, name="sounds-init", daemon=True).start()
 
     def _start_sounds(self) -> None:
@@ -511,6 +513,7 @@ class Context:
             "search": self.search.stats() if self.search else {"provider": None, "indexed": 0},
             "alarm": self.alarm.state() if self.alarm else None,
             "gpu": gpu,
+            "memory": self.memguard.status() if getattr(self, "memguard", None) else None,
         }
 
     def _stats_loop(self) -> None:

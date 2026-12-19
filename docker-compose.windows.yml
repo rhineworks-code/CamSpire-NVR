@@ -13,6 +13,9 @@ services:
       - com.centurylinklabs.watchtower.enable=true
       - com.centurylinklabs.watchtower.scope=camspire
     shm_size: 256mb
+    # Obergrenze für den Arbeitsspeicher (z. B. 6g). Darüber räumt CamSpire selbst auf, statt dass der
+    # Rechner Prozesse beendet. 0 = keine Grenze. Setzt camspire-windows.ps1 in .env (CAMSPIRE_MEM_LIMIT).
+    mem_limit: ${CAMSPIRE_MEM_LIMIT:-0}
     # Netzwerkfestplatte (SMB/NFS) aus den Einstellungen einbinden
     cap_add:
       - SYS_ADMIN

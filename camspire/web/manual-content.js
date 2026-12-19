@@ -823,6 +823,13 @@ actions:
     ein noch nicht eingespieltes Update steht mit „neu – noch nicht installiert“ ganz oben. Was es ändert, zeigt auch die Update-Karte unter „Was ist neu“.</p>
     ${NOTE('Steht nach dem Update weiter die alte Version da: <code>docker logs camspire-updater</code> prüfen. Der Updater muss einmalig mit <code>./update.sh</code> eingerichtet sein.')}
   ` },
+  { id: 's-speicher', t: 'Arbeitsspeicher begrenzen', k: 'arbeitsspeicher ram speicher voll oom killer grenze limit mem_limit camspire_mem_limit prozesse beendet absturz', h: `
+    <p>Unter <i>Einstellungen → System</i> zeigt die Karte <b>Arbeitsspeicher</b>, wie viel CamSpire belegt, die Grenze und welche Teile (Erkennung, Live-Streams, ffmpeg je Kamera) wie viel brauchen.</p>
+    ${LIST('<b>Feste Grenze (empfohlen):</b> in der <code>.env</code> z. B. <code>CAMSPIRE_MEM_LIMIT=6g</code> eintragen, dann <code>docker compose up -d</code>. Der Installer setzt sie automatisch auf etwa 60 % des Arbeitsspeichers (Windows: 80 % dessen, was Docker Desktop zur Verfügung steht).',
+      '<b>Selbst aufräumen:</b> Ab 80 % gibt CamSpire Speicher frei, ab 92 % leert es zusätzlich Warteschlangen (KI-Beschreibung, Bildsuche), startet einen auffällig großen ffmpeg neu und schickt Admins höchstens stündlich eine Meldung.',
+      '<b>Eigene Grenze:</b> unter <i>System → Arbeitsspeicher</i> – kleiner als die Docker-Grenze, damit CamSpire früher aufräumt.')}
+    ${NOTE('Ohne Grenze kann bei vollem Speicher das Betriebssystem beliebige Programme beenden. Mit Grenze trifft es höchstens CamSpire selbst – der Container startet dann von allein neu.')}
+  ` },
   { id: 's-neu', t: 'Kameras neu laden und Neustart', k: 'neu laden neustart restart hängt reload', h: `
     ${FIELDS([
       ['Kameras neu laden', 'baut alle Kamera-Verbindungen und go2rtc neu auf – hilft bei hängendem Bild'],

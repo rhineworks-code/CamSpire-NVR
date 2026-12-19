@@ -1197,6 +1197,10 @@ function tabSystem(el) {
       ${row('Kameras neu laden', '<button class="btn" id="sy-reload">Neu laden</button>', 'alle Kamera-Verbindungen und go2rtc neu aufbauen – hilft bei hängendem Bild')}
       ${row('CamSpire neu starten', '<button class="btn" id="sy-restart">Neu starten</button>', 'startet den Dienst neu, dauert etwa 20–40 Sekunden')}
     </div>
+    <div class="card form"><h3>Arbeitsspeicher</h3>
+      <p class="muted" style="margin-top:0">Wird es knapp, räumt CamSpire selbst auf (ab 80 % Speicher freigeben, ab 92 % zusätzlich Warteschlangen leeren und meldet sich bei Admins) – statt dass der Rechner Programme beendet. Die feste Obergrenze setzt Docker: <code>CAMSPIRE_MEM_LIMIT=6g</code> in der <code>.env</code>, dann <code>docker compose up -d</code>.</p>
+      ${row('Eigene Grenze', `${num('memory.limit_mb', 0, 262144, 256)} <span class="muted">MB</span>`, '0 = Docker-Grenze bzw. freier Speicher des Rechners. Kleiner als die Docker-Grenze setzen, damit CamSpire früher aufräumt.')}
+    </div>
     <div class="card form"><h3>Sicherung</h3>
       ${row('Komplett-Sicherung', '<a class="btn" href="/api/system/backup" download>⬇ Sicherung herunterladen</a>', 'Einstellungen, Kameras, Zonen, Benutzer, Gesichter, Kennzeichen und Ereignis-Liste (ohne Videos)')}
       ${row('Sicherung einspielen', '<label class="btn">⬆ Datei wählen<input type="file" accept=".zip" id="sy-restore" hidden></label>', 'ersetzt alle Einstellungen und Daten, danach Neustart')}
@@ -1218,6 +1222,8 @@ function tabSystem(el) {
       <button class="btn danger" id="rs-go" disabled>Auf Werkseinstellungen zurücksetzen</button>
     </div>`;
   el.prepend(status);
+  S.cfg.memory ||= { limit_mb: 0 };
+  bind(el, { cfg: S.cfg }, onChange);
   H.systemStatus(status).then((stop) => {
     if (status.isConnected) statusStop = stop; else stop?.();
   });

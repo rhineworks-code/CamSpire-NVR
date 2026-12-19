@@ -188,6 +188,13 @@ if [ -z "$(envget CAMSPIRE_LAN)" ] && command -v ip >/dev/null; then
   case "$LAN" in */2[2-9]|*/3[0-2]) envset CAMSPIRE_LAN "$LAN" "Heimnetz für die Kamerasuche (gesetzt von install.sh)"; ok "Heimnetz für die Kamerasuche: $LAN";; esac
 fi
 
+# Arbeitsspeicher begrenzen, damit CamSpire nie den ganzen Rechner volllaufen lässt
+if [ -z "$(envget CAMSPIRE_MEM_LIMIT)" ]; then
+  ML=$(( RAM * 6 / 10 )); [ "$ML" -lt 3 ] && ML=$(( RAM > 3 ? 3 : 2 ))
+  envset CAMSPIRE_MEM_LIMIT "${ML}g" "Obergrenze Arbeitsspeicher für CamSpire (0 = keine)"
+  ok "Arbeitsspeicher-Grenze: ${ML} GB (von $RAM GB) – änderbar in .env (CAMSPIRE_MEM_LIMIT)"
+fi
+
 mkdir -p config media
 if [ "$KI" = yes ] && [ ! -s config/config.yml ]; then
   printf 'genai:\n  enabled: true\n  url: http://ollama:11434\n  model: %s\n' "$MODEL" > config/config.yml

@@ -1134,6 +1134,21 @@ async function updateUnknownBadge(n) {
 
 // ---------- System
 // Systemzustand (GPU, Erkennung, Speicher, Kameras, Dienste) – angezeigt in Einstellungen → System
+// Arbeitsspeicher: Belegung, Grenze, größte Prozesse
+const mb = (b) => (b >= 1 << 30 ? `${(b / (1 << 30)).toFixed(1)} GB` : `${Math.round(b / (1 << 20))} MB`);
+function memCard(m) {
+  if (!m || m.used == null) return '';
+  const pct = Math.min(100, m.pct || 0), cls = pct >= 92 ? 'bad' : pct >= 80 ? 'warn' : 'ok';
+  const src = { docker: 'Docker-Grenze', einstellung: 'eigene Grenze', rechner: 'ohne Grenze – gemessen am freien Speicher des Rechners' }[m.source] || '';
+  return `<div class="card mem-card"><h3>Arbeitsspeicher</h3>
+    <div class="big">${mb(m.used)}<span style="font-size:16px;color:var(--muted)"> ${m.limit ? `von ${mb(m.limit)}` : 'belegt'}</span></div>
+    <div class="mem-bar ${cls}"><i style="width:${pct}%"></i></div>
+    <small class="muted">${pct} % · ${esc(src)}${m.level && m.level !== 'ok' ? ` · <b class="${cls}">${esc(m.level)}</b>` : ''}</small>
+    <dl class="kv" style="margin-top:10px">${(m.processes || []).slice(0, 5).map((p) => `<dt>${esc(p.label)}</dt><dd>${mb(p.rss)}</dd>`).join('')}
+      <dt>Höchstwert</dt><dd>${mb(m.peak || 0)}</dd><dt>Rechner frei</dt><dd>${mb(m.host_available || 0)} von ${mb(m.host_total || 0)}</dd>
+      ${m.last_action ? `<dt>Zuletzt aufgeräumt</dt><dd>${esc(m.last_action)}</dd>` : ''}</dl>
+    ${m.docker_limit ? '' : '<p class="muted" style="margin:8px 0 0;font-size:.85em">Tipp: In der <code>.env</code> eine Grenze setzen, z. B. <code>CAMSPIRE_MEM_LIMIT=6g</code>, dann <code>docker compose up -d</code>.</p>'}</div>`;
+}
 async function systemStatus(root) {
   root.innerHTML = `<div class="grid-sys" id="sys"></div><div id="xtra" style="margin-top:16px"></div>
     ${can('settings') ? '<div style="margin-top:12px;text-align:right"><button class="btn small" id="clean" title="Alte Aufnahmen nach den eingestellten Regeln sofort löschen">Speicher aufräumen</button></div>' : ''}`;
@@ -1168,6 +1183,7 @@ async function systemStatus(root) {
         <dt>Video-Decoder</dt><dd>${g.decoder ?? '–'} %</dd>
         <dt>VRAM</dt><dd>${g.mem_used} / ${g.mem_total} MiB</dd><dt>Temperatur</dt><dd>${g.temp ?? '–'} °C</dd>
         ${g.power != null ? `<dt>Leistung</dt><dd>${g.power} W</dd>` : ''}</dl>` : '<div style="color:var(--muted)">Keine NVIDIA-GPU sichtbar (nvidia-smi)</div>'}</div>
+      ${memCard(s.memory)}
       <div class="card"><h3>Erkennung</h3>
         <div class="big">${s.detector.infer_ms ?? '–'}<span style="font-size:16px;color:var(--muted)"> ms / Bild</span></div>
         <dl class="kv" style="margin-top:10px"><dt>Backend</dt><dd><span class="pill ${String(s.detector.provider).includes('CPU') ? 'bad' : 'ok'}">${esc((s.detector.provider || 'aus').replace('ExecutionProvider', ''))}</span></dd>

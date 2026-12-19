@@ -1277,3 +1277,10 @@ mark.man-hit, .man-res mark { background: color-mix(in srgb, #ffd34d 55%, transp
 }
 @media (max-width: 860px) { .nav-toggle { display: none; } }
 [data-theme="material"] .nav-toggle { display: none; }   /* Material ist schon schmal */
+
+/* Arbeitsspeicher */
+.mem-bar { height: 8px; border-radius: 99px; background: var(--panel-2, rgba(255,255,255,.08)); overflow: hidden; margin: 10px 0 6px; }
+.mem-bar i { display: block; height: 100%; background: var(--ok, #2fd37a); transition: width .4s; }
+.mem-bar.warn i { background: #f5b400; }
+.mem-bar.bad i { background: var(--bad, #ff5a5a); }
+.mem-card b.warn { color: #f5b400; }

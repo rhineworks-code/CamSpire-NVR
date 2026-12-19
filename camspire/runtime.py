@@ -52,6 +52,8 @@ def create_session(model_path: str, device: str = "auto", gpu_id: int = 0, cache
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     so.log_severity_level = 3
+    so.enable_cpu_mem_arena = False      # Arena wächst sonst auf die größte Anfrage und gibt nie zurück
+    so.enable_mem_pattern = False
     try:
         sess = ort.InferenceSession(model_path, sess_options=so, providers=providers)
     except Exception as e:
